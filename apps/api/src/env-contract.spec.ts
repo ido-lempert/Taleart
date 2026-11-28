@@ -1,7 +1,8 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parse } from 'yaml';
-// @ts-ignore: a plain .mjs module without types
+// A plain .mjs module without types (the workspace is not strict, so no declaration is needed).
+// eslint-disable-next-line @nx/enforce-module-boundaries -- deploy/ is outside the api project, as in the docs and dashboard specs
 import { envExample } from '../../../deploy/contract/generate-env-example.mjs';
 import { CUSTOM_VARIABLES, type EnvContract, validateEnv } from './env-contract';
 
