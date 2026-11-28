@@ -284,6 +284,32 @@ describe('the bench-result schema 1.1.0', () => {
     expect(validateBenchResult(noDatabase).ok).toBe(false);
   });
 
+  it('ties the nulls to the source: a local run measures its database and CPU, a target run does not', () => {
+    const local = () => ({ ...result(), schemaVersion: '1.1.0', source: { mode: 'local', beacons: true } });
+    expect(validateBenchResult(local()).ok).toBe(true);
+    const noDatabase = local();
+    noDatabase.database = null;
+    expect(validateBenchResult(noDatabase).ok, 'local run, null database').toBe(false);
+    const noCpu = local();
+    noCpu.headroom.cpu = null;
+    expect(validateBenchResult(noCpu).ok, 'local run, null cpu').toBe(false);
+    const noDbHeadroom = local();
+    noDbHeadroom.headroom.database = null;
+    expect(validateBenchResult(noDbHeadroom).ok, 'local run, null database headroom').toBe(false);
+    const noSource = result();
+    noSource.database = null;
+    expect(validateBenchResult({ ...noSource, schemaVersion: '1.1.0' }).ok, 'no source, null database').toBe(false);
+    const omitted = target();
+    delete omitted.database;
+    expect(validateBenchResult(omitted).ok, 'target run, database omitted').toBe(false);
+    const measured = target();
+    measured.database = result().database;
+    expect(validateBenchResult(measured).ok, 'target run, a database').toBe(false);
+    const cpu = target();
+    cpu.headroom.cpu = result().headroom.cpu;
+    expect(validateBenchResult(cpu).ok, 'target run, a cpu').toBe(false);
+  });
+
   it('refuses a target source without an origin, or with a path or credentials', () => {
     for (const baseUrl of [undefined, 'https://api.example.com/x', 'https://u:k@api.example.com', 'https://api.example.com?key=tak_x']) {
       const value = target();

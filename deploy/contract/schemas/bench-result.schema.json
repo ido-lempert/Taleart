@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/ido-lempert/Taleart/blob/main/deploy/contract/schemas/bench-result.schema.json",
   "title": "TaleArt benchmark result",
-  "description": "What `apps/bench` writes after one run of its fixed scenario (spine AD-27). The schema is versioned with schemaVersion: a field is added in a minor version, anything else is a major one. 1.1.0 adds `source` and allows null `database`, `headroom.cpu` and `headroom.database` for a run against a deployed target, where they cannot be measured; a 1.0.0 result stays valid and strict.",
+  "description": "What `apps/bench` writes after one run of its fixed scenario (spine AD-27). The schema is versioned with schemaVersion: a field is added in a minor version, anything else is a major one. 1.1.0 adds `source` and allows null `database`, `headroom.cpu` and `headroom.database` for a run against a deployed target (`source.mode` target), where they cannot be measured, and requires them to be present and not null for a local run; a 1.0.0 result stays valid and strict.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schemaVersion", "runId", "startedAt", "finishedAt", "appVersion", "contractVersion", "profile", "region", "instances", "scenario", "target", "steps", "result", "headroom"],
@@ -343,6 +343,63 @@
     }
   },
   "allOf": [
+    {
+      "if": {
+        "type": "object",
+        "required": ["source"],
+        "properties": {
+          "source": {
+            "type": "object",
+            "required": ["mode"],
+            "properties": {
+              "mode": {
+                "const": "target"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "type": "object",
+        "required": ["database"],
+        "properties": {
+          "database": {
+            "type": "null"
+          },
+          "headroom": {
+            "type": "object",
+            "properties": {
+              "cpu": {
+                "type": "null"
+              },
+              "database": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      },
+      "else": {
+        "type": "object",
+        "required": ["database"],
+        "properties": {
+          "database": {
+            "type": "object"
+          },
+          "headroom": {
+            "type": "object",
+            "properties": {
+              "cpu": {
+                "type": "object"
+              },
+              "database": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
     {
       "if": {
         "properties": {

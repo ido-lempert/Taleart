@@ -136,10 +136,17 @@ function cpuTimes() {
   return cpus().reduce((sum, cpu) => ({ idle: sum.idle + cpu.times.idle, total: sum.total + Object.values(cpu.times).reduce((a, b) => a + b, 0) }), { idle: 0, total: 0 });
 }
 
+/** The share of CPU time this host spent idle between two readings, 0 to 100. */
+function idlePercent(before, after) {
+  const idle = ((after.idle - before.idle) / Math.max(1, after.total - before.total)) * 100;
+  return round1(Math.min(100, Math.max(0, idle)));
+}
+
 /** One step at one rate: the scenario's requests, percentiles of every response time, and (with a sampler) the host's CPU and the database's connections. */
 async function runStep({ base, requests, rate, config, sampler }) {
   const times = [];
-  const cpuBefore = cpuTimes();
+  // Against a target this machine's CPU is the load tool's, so it is not read at all.
+  const cpuBefore = sampler ? cpuTimes() : null;
   sampler?.reset();
   const instance = autocannon({
     url: base,
@@ -151,8 +158,7 @@ async function runStep({ base, requests, rate, config, sampler }) {
   });
   instance.on('response', (_client, _status, _bytes, responseTime) => times.push(responseTime));
   const result = await instance;
-  const cpuAfter = cpuTimes();
-  const idle = ((cpuAfter.idle - cpuBefore.idle) / Math.max(1, cpuAfter.total - cpuBefore.total)) * 100;
+  const cpuAfter = sampler ? cpuTimes() : null;
   const failures = result.errors + result.timeouts + result.non2xx;
   const step = {
     targetRequestsPerSecond: rate,
@@ -163,7 +169,7 @@ async function runStep({ base, requests, rate, config, sampler }) {
     p95Ms: round1(percentile(times, 95)),
     p99Ms: round1(percentile(times, 99)),
     // Against a target, this machine's CPU is the load tool's, not the API's, and the database is not ours to look at.
-    ...(sampler ? { cpuIdlePercent: round1(Math.min(100, Math.max(0, idle))), peakDatabaseConnections: sampler.peak() } : {}),
+    ...(sampler && cpuBefore && cpuAfter ? { cpuIdlePercent: idlePercent(cpuBefore, cpuAfter), peakDatabaseConnections: sampler.peak() } : {}),
   };
   return { ...step, passed: stepPassed(step, TARGET_P95_MS) };
 }
