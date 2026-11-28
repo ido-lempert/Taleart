@@ -66,7 +66,7 @@ Verify: Set an invalid value for one contract variable: start stops naming it; s
    **And** a test fails when the committed file differs from the generated one.
 
 9. **`.env.docker.example` stays hand-written but checked** (R27)
-   **Then** every variable it documents exists in the contract with the same default, and a test fails otherwise.
+   **Then** every variable it documents exists in the contract and every value it sets is valid for that variable (quick-try overrides such as `TALEART_SETUP_PASSWORD=true` stay), and a test fails otherwise.
 
 10. **Start-up line** (R27)
     **When** the API starts
@@ -86,6 +86,7 @@ Verify: Set an invalid value for one contract variable: start stops naming it; s
 ## Notes
 
 - Assumption: the contract file lives at `deploy/contract/env-contract.json` and starts with the variables that exist today, adding none; later stories add their own variables to it.
+- Decision (2026-11-28): criterion 9 checks names and valid values, not equal defaults, because the quick-try file differs on purpose (owner picked the recommended option).
 - Decision (2026-11-28): the Node bump moved to story 14.16 and the docs variable table to 14.13 (owner approved the refine).
 - Note: no workflow runs tests today (story 1.2 was dropped); the guard in criterion 7 is a test under `nx test`.
 - Risk (medium): this story is the widest in the epic (contract, start-up check, Compose, two generators, CI check); if it grows past one session, split the generators and the CI check into a second story rather than shrinking the check.
