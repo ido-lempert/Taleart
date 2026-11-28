@@ -3,7 +3,7 @@ title: 'Partitioned events table, backfill job and retention'
 type: 'feature'
 ticket: '11'
 created: '2026-11-28'
-status: 'draft'
+status: 'ready-for-dev'
 baseline_revision: 'a534384ea94c1d44678a6633aeda4ae173c85e5e'
 route: 'full'
 route_source: 'auto'
@@ -45,13 +45,12 @@ context: ['{project-root}/_bmad-output/initiative-taleart/architecture-scale-dep
 | Rollback after swap | operator reverses | Documented SQL: copy rows with received_at >= swap time into the old table, rename back | Verified by the integration spec |
 | Older release against partitioned table | previous image inserts and runs `DELETE ... at` | Works (same table name and columns) | n/a |
 
+**Decisions (owner, 2026-11-28: "ok continue" after the plan review; the recommended option taken for each question):**
+1. Keep the DEFAULT partition and detach with a plain `DETACH PARTITION` under `lock_timeout` 3 s with retries, then DROP (PostgreSQL does not allow `DETACH ... CONCURRENTLY` on a table with a DEFAULT partition). Ingest and metrics can stall up to 3 s once a day and never fail.
+2. When partitioning is on, retention is whole partitions: a row lives at least 400 and at most about 431 days; the docs (privacy/analytics pages) say so only for installs that turn partitioning on, and the boundary partition is not trimmed by row delete.
+3. The old table stays as `analytics_events_old` until the operator drops it with the documented SQL; no auto-drop and no new variable for it.
+
 </frozen-after-approval>
-
-## Open Questions
-
-1. **DETACH CONCURRENTLY vs the DEFAULT partition (spine contradiction).** PostgreSQL docs (16 and 18): "`CONCURRENTLY` ... is not allowed if the partitioned table contains a default partition." AD-24 asks for both. Options: (A, recommended) keep DEFAULT, retention uses plain `DETACH PARTITION` (ACCESS EXCLUSIVE on the parent, milliseconds, `lock_timeout` 3 s, retry) then `DROP`; worst case ingest and metrics stall up to 3 s once a day, never fail. (B) No DEFAULT, `DETACH CONCURRENTLY`, ingest creates a missing partition on the 23514 error: no lock stall, but a DDL path in the ingest hot path and the safety net becomes code. (C) No DEFAULT and jobs required: a missed month fails ingest (rejected: breaks "web tasks with jobs off").
-2. **Retention boundary (privacy wording).** Recommended: drop whole partitions only, no row trim: kept at least 400 days, at most 400 days + the rest of the month (up to about 431 days), counted from `received_at`. A trim would repeat today's daily delete cost and give up the benefit. Owner confirms the privacy page may say "400 days, then deleted" -> "at least 400 days and at most 431 days when partitioning is on". Option: trim the boundary partition by row delete (exact 400, no gain over today's cost).
-3. **Old table after the swap.** Recommended: kept as `analytics_events_old` (rollback path, disk doubled), the job logs its size daily, the operator drops it by documented SQL. Option: the job drops it after N days (needs a new variable).
 
 ## Code Map
 
