@@ -139,6 +139,8 @@ import { RouterLink } from '@angular/router';
           <tr data-env="DELIVERY_RATE_LIMIT_PER_SECOND"><td><code>DELIVERY_RATE_LIMIT_PER_SECOND</code></td><td>No</td><td>Empty (built-in default)</td><td>Delivery API requests per second per visitor.</td></tr>
           <tr data-env="DATABASE_POOL_MAX"><td><code>DATABASE_POOL_MAX</code></td><td>No</td><td><code>20</code></td><td>Database connections the API holds.</td></tr>
           <tr data-env="SDK_BUILDS_KEPT"><td><code>SDK_BUILDS_KEPT</code></td><td>No</td><td><code>5</code></td><td>How many Web SDK builds stay at their pinned URLs (2 to 100).</td></tr>
+          <tr data-env="MEDIA_CACHE_SECONDS"><td><code>MEDIA_CACHE_SECONDS</code></td><td>No</td><td><code>0</code></td><td>Seconds a CDN or browser may reuse public media without asking. <code>0</code> asks every time. Unpublished media can stay visible for up to twice this, plus 30 s.</td></tr>
+          <tr data-env="DELIVERY_CACHE_SECONDS"><td><code>DELIVERY_CACHE_SECONDS</code></td><td>No</td><td><code>0</code></td><td>Seconds a CDN or browser may reuse a Delivery zone answer without an external user ID. <code>0</code> means no reuse. A schedule start or end, a pause, an unpublish or a revoked key can show up to this many seconds late.</td></tr>
           <tr data-env="TALEART_API_PORT"><td><code>TALEART_API_PORT</code></td><td>No</td><td><code>3333</code></td><td>Only with the external-proxy file: the loopback port of the api.</td></tr>
           <tr data-env="TALEART_DASHBOARD_PORT"><td><code>TALEART_DASHBOARD_PORT</code></td><td>No</td><td><code>4000</code></td><td>Only with the external-proxy file: the loopback port of the dashboard.</td></tr>
         </tbody>
