@@ -3,7 +3,7 @@ title: 'Partitioned events table, backfill job and retention'
 type: 'feature'
 ticket: '11'
 created: '2026-11-28'
-status: 'built'
+status: done
 baseline_revision: 'a534384ea94c1d44678a6633aeda4ae173c85e5e'
 route: 'full'
 route_source: 'auto'
