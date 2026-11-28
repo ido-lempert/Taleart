@@ -10,8 +10,5 @@
   summary: Proposed story "Docs gate checks a published figure against its bench result"; verify: a profile fact whose value or profile differs from the bench result it cites fails the docs build.
   evidence: Story 14.13 review: the gate requires only that the bench run id exists; a stricter rule changes the gate's behaviour.
 - source_plan: `_bmad-output/initiative-taleart/tickets/epic-scale-ready-app/tickets/story-refactor-sweep-plan.md`
-  summary: Proposed story "Compose gives the API its shutdown deadline"; verify: docker compose stop waits up to the 20 s shutdown deadline before killing the API.
-  evidence: Story 14.5 review: the API's deadline is 20 s but the Compose default stop_grace_period is 10 s; changing the default Compose file alters on-prem behaviour (R28), so it is a story, not cleanup.
-- source_plan: `_bmad-output/initiative-taleart/tickets/epic-scale-ready-app/tickets/story-refactor-sweep-plan.md`
   summary: Proposed story "Measure limiter_counters growth, then purge on the write path if it matters"; verify: a run with N distinct keys and no job leaves a bounded limiter_counters table.
   evidence: Same gap as the first entry of this file (story 14.9, marked unverified): the sweep only logs a warning on a jobs-off process; growth was never measured and a purge on write is new behaviour.
