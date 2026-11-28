@@ -1,6 +1,5 @@
-import { createHash, randomBytes } from 'node:crypto';
-import { readdirSync } from 'node:fs';
-import { mkdir, readdir, readFile, rename, stat, unlink, utimes, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { readdir, readFile, stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { gzip as gzipCallback } from 'node:zlib';
@@ -13,6 +12,7 @@ import {
   SDK_TEST_PAGE_PATH,
   type InstallInfo,
 } from '@taleart/contract';
+import { type MediaStorage } from '@taleart/server-storage';
 import { Router, type Request, type Response } from 'express';
 
 /** Where the API finds what it serves under `/sdk/v1` (epic UX rework R13). */
@@ -25,10 +25,10 @@ export interface SdkFiles {
   /** The folder of the test page's own files (`test-page.html`, `.js`, `.css`). */
   pagesDir: string;
   /**
-   * Where the API keeps the builds it served, as `taleart.<hash>.js`, so a pinned URL keeps working
-   * after a release (story 8.21); null keeps only the current build.
+   * Where the API keeps the builds it served, as the keys `taleart.<hash>.js`, so a pinned URL keeps
+   * working after a release (story 8.21); null keeps only the current build.
    */
-  buildsDir: string | null;
+  builds: MediaStorage | null;
   /** How many builds the folder keeps, the current one included (the newest by modification time). */
   buildsKept: number;
   /** Told when the builds folder cannot be written or pruned; the current build is served anyway. */
@@ -105,9 +105,8 @@ export function toServedFile(body: Buffer): ServedFile {
 
 // The `<hash>` of a pinned URL: 16 base64url characters.
 const HASH = /^[A-Za-z0-9_-]{16}$/;
-// A kept build in the builds folder, and a temporary file being written there.
+// A kept build in the builds storage.
 const BUILD_FILE = /^taleart\.[A-Za-z0-9_-]{16}\.js$/;
-const TEMP_FILE = /^\.taleart\.[A-Za-z0-9_-]{16}\..+\.tmp$/;
 // A chunk of the bundle, split off the entry by the build (`core-<hash>.js`, `viewer-<hash>.js`): the
 // entry imports it by that name, so it is served by that name, from the current build or a kept one.
 const CHUNK = /^[a-z][a-z0-9]*-[A-Za-z0-9_-]+\.js$/;
@@ -115,8 +114,6 @@ const CHUNK = /^[a-z][a-z0-9]*-[A-Za-z0-9_-]+\.js$/;
 const BUILD_CHUNK = /^taleart\.([A-Za-z0-9_-]{16})\.([a-z][a-z0-9]*-[A-Za-z0-9_-]+\.js)$/;
 // A temporary file older than this was left by a process that stopped while writing it.
 const STALE_TEMP_MS = 10 * 60 * 1000;
-
-const isMissing = (err: unknown) => (err as NodeJS.ErrnoException | null)?.code === 'ENOENT';
 
 /** The builds folder: what {@link sdkBuilds} gives. */
 export interface SdkBuilds {
@@ -145,130 +142,119 @@ export interface ServedChunk {
 export const MIN_SDK_BUILDS_KEPT_WITH_FOLDER = 2;
 
 /**
- * The last `keep` SDK builds the API served, in `dir` (story 8.21), so a page pinned to a build with
- * Subresource Integrity keeps loading it after the next SDK builds. Newest is by modification time,
- * which recording a build sets: a restart or a redeploy of an older build makes it the newest again.
- * Several API processes may share the folder (their clocks in sync, as the times come from each):
- * files appear whole, and a pruned file reads as gone. With no `dir`, nothing is kept.
+ * The last `keep` SDK builds the API served, in the storage `store` under the key `prefix` (story
+ * 8.21), so a page pinned to a build with Subresource Integrity keeps loading it after the next SDK
+ * builds. A build is the key `<prefix>taleart.<hash>.js` and its chunks `<prefix>taleart.<hash>.<chunk>`.
+ * Newest is by modification time, which recording a build sets: a restart or a redeploy of an older
+ * build makes it the newest again. Several API processes may share the store (their clocks in sync,
+ * as the times come from each): objects appear whole, and a pruned one reads as gone. With no
+ * `store`, nothing is kept.
  */
 export function sdkBuilds(
-  dir: string | null,
+  store: MediaStorage | null,
   keepAsked: number,
   warn: (msg: string, err?: unknown) => void = () => undefined,
+  prefix = '',
 ): SdkBuilds {
   const keep = Math.max(MIN_SDK_BUILDS_KEPT_WITH_FOLDER, keepAsked);
-  // One reader per kept build that was asked for, at most `keep`, dropped when it reads as gone:
+  type Cached = { validator: string; file: ServedFile };
+  // One cached read per kept build that was asked for, at most `keep`, dropped when it reads as gone:
   // probing hashes adds nothing.
-  const readers = new Map<string, () => Promise<ServedFile | null>>();
-  // One reader per chunk file of a kept build, read again only when the file changes.
-  const chunkReaders = new Map<string, () => Promise<ServedFile | null>>();
-  // One write at a time, in order; and modification times that only grow, within this process.
+  const readers = new Map<string, Cached>();
+  // One cached read per chunk of a kept build, read again only when the object changes.
+  const chunkReaders = new Map<string, Cached>();
+  // One write at a time, in order.
   let queue: Promise<void> = Promise.resolve();
-  let lastTime = 0;
+  const tempFolder = prefix.replace(/\/[^/]*$/, '');
 
-  // Writes `body` to `folder` as `name`, whole (a temporary file, then a rename), made the newest.
-  async function place(folder: string, name: string, hash: string, body: Buffer): Promise<void> {
-    const temp = join(folder, `.taleart.${hash}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`);
-    try {
-      await writeFile(temp, body, { flag: 'wx' });
-      lastTime = Math.max(Date.now(), lastTime + 1);
-      const at = new Date(lastTime);
-      await utimes(temp, at, at);
-      await rename(temp, join(folder, name));
-    } catch (err) {
-      await unlink(temp).catch(() => undefined);
-      throw err;
-    }
+  // Reads `key` whole, again only when its validator changed since `cache` held it.
+  async function load(s: MediaStorage, key: string, cache: Cached | undefined): Promise<Cached | null> {
+    const info = await s.stat(key);
+    if (!info) return null;
+    if (cache && cache.validator === info.validator) return cache;
+    const body = await s.get(key);
+    return body ? { validator: info.validator, file: toServedFile(body) } : null;
   }
 
-  async function write(folder: string, file: ServedFile, chunks: ServedChunk[]): Promise<void> {
-    await mkdir(folder, { recursive: true });
+  async function write(s: MediaStorage, file: ServedFile, chunks: ServedChunk[]): Promise<void> {
     const name = `taleart.${file.hash}.js`;
-    await place(folder, name, file.hash, file.body);
+    await s.put(`${prefix}${name}`, file.body);
     // The chunks go in after the entry: a build is whole once its entry is there. Their names are
     // content-hashed, and each is kept under the build's hash, so a pinned page loads its own chunks.
-    for (const chunk of chunks) await place(folder, `taleart.${file.hash}.${chunk.name}`, file.hash, chunk.file.body);
-    await prune(folder, name);
+    for (const chunk of chunks) await s.put(`${prefix}taleart.${file.hash}.${chunk.name}`, chunk.file.body);
+    await prune(s, name);
   }
 
-  async function prune(folder: string, current: string): Promise<void> {
+  async function prune(s: MediaStorage, current: string): Promise<void> {
+    await s.removeStaleTemporaryFiles?.(tempFolder, STALE_TEMP_MS);
+    const entries = await s.listByPrefix(`${prefix}taleart.`);
     const builds: { name: string; mtimeMs: number }[] = [];
-    for (const name of await readdir(folder)) {
-      const temp = TEMP_FILE.test(name);
-      if (!temp && !BUILD_FILE.test(name)) continue;
-      try {
-        const { mtimeMs } = await stat(join(folder, name));
-        if (temp) {
-          if (Date.now() - mtimeMs > STALE_TEMP_MS) await unlink(join(folder, name));
-        } else if (name !== current) {
-          builds.push({ name, mtimeMs });
-        }
-      } catch (err) {
-        if (!isMissing(err)) throw err;
-      }
+    for (const { key, modifiedAt } of entries) {
+      const name = key.slice(prefix.length);
+      if (BUILD_FILE.test(name) && name !== current) builds.push({ name, mtimeMs: modifiedAt.getTime() });
     }
     // The current build is one of the `keep`: the newest others fill the rest.
     builds.sort((a, b) => b.mtimeMs - a.mtimeMs || (a.name < b.name ? -1 : 1));
-    const evicted = builds.slice(Math.max(0, keep - 1));
-    for (const { name } of evicted) {
-      await unlink(join(folder, name)).catch((err) => {
-        if (!isMissing(err)) throw err;
-      });
-      readers.delete(name.slice('taleart.'.length, -'.js'.length));
+    const hashOf = (name: string) => name.slice('taleart.'.length, 'taleart.'.length + 16);
+    const kept = new Set([current, ...builds.slice(0, Math.max(0, keep - 1)).map((b) => b.name)].map(hashOf));
+    // A build goes with its chunks (`taleart.<hash>.` is the entry and every chunk).
+    for (const { name } of builds.slice(Math.max(0, keep - 1))) {
+      await s.deleteByPrefix(`${prefix}taleart.${hashOf(name)}.`);
+      readers.delete(hashOf(name));
     }
-    // A chunk goes with its build: the chunks of a build no longer kept are removed.
-    const kept = new Set(
-      [current, ...builds.slice(0, Math.max(0, keep - 1)).map((b) => b.name)].map((n) =>
-        n.slice('taleart.'.length, 'taleart.'.length + 16),
-      ),
-    );
-    for (const name of await readdir(folder)) {
-      const chunk = BUILD_CHUNK.exec(name);
-      if (chunk && !kept.has(chunk[1] ?? '')) await unlink(join(folder, name)).catch(() => undefined);
+    // The chunks of a build no longer kept are removed.
+    for (const { key } of entries) {
+      const chunk = BUILD_CHUNK.exec(key.slice(prefix.length));
+      if (chunk && !kept.has(chunk[1] ?? '')) await s.delete(key);
     }
   }
 
   return {
     record(file, chunks = []) {
-      if (!dir) return Promise.resolve();
-      const folder = dir;
+      if (!store) return Promise.resolve();
+      const s = store;
       const done = queue
-        .then(() => write(folder, file, chunks))
-        .catch((err) => warn(`Web SDK builds in ${folder}: build ${file.hash} was not kept`, err));
+        .then(() => write(s, file, chunks))
+        .catch((err) => warn(`Web SDK builds: build ${file.hash} was not kept`, err));
       queue = done;
       return done;
     },
     async readChunk(name) {
-      if (!dir || !CHUNK.test(name)) return null;
+      if (!store || !CHUNK.test(name)) return null;
       // A chunk of the build kept under the same name: the newest such, as the builds' own order.
-      const entries = (await readdir(dir).catch(() => [] as string[])).filter(
-        (entry) => BUILD_CHUNK.exec(entry)?.[2] === name,
-      );
+      const entries = (await store.listByPrefix(`${prefix}taleart.`).catch(() => []))
+        .map((e) => e.key.slice(prefix.length))
+        .filter((entry) => BUILD_CHUNK.exec(entry)?.[2] === name);
       const entry = entries.sort((a, b) => a.localeCompare(b))[0];
       if (!entry) return null;
-      let reader = chunkReaders.get(entry);
-      if (!reader) {
-        reader = servedFile(join(dir, entry));
-        chunkReaders.set(entry, reader);
+      try {
+        const read = await load(store, `${prefix}${entry}`, chunkReaders.get(entry));
+        if (!read) chunkReaders.delete(entry);
+        else chunkReaders.set(entry, read);
+        return read?.file ?? null;
+      } catch {
+        chunkReaders.delete(entry);
+        return null;
       }
-      const file = await reader();
-      if (!file) chunkReaders.delete(entry);
-      return file;
     },
     async read(hash) {
-      if (!dir || !HASH.test(hash)) return null;
-      const reader = readers.get(hash) ?? servedFile(join(dir, `taleart.${hash}.js`));
-      const file = await reader();
+      if (!store || !HASH.test(hash)) return null;
+      let read: Cached | null;
+      try {
+        read = await load(store, `${prefix}taleart.${hash}.js`, readers.get(hash));
+      } catch {
+        read = null;
+      }
       // Only bytes that are that build: a renamed or damaged file would fail the page's integrity check.
-      if (!file || file.hash !== hash) {
+      if (!read || read.file.hash !== hash) {
         readers.delete(hash);
         return null;
       }
       readers.delete(hash);
-      readers.set(hash, reader);
+      readers.set(hash, read);
       // The least recently read goes first.
       while (readers.size > keep) readers.delete(readers.keys().next().value as string);
-      return file;
+      return read.file;
     },
   };
 }
@@ -563,7 +549,7 @@ export function defaultSdkFiles(dir: string): SdkFiles {
   return {
     bundleFile: join(dir, 'web-sdk', 'index.js'),
     pagesDir: join(dir, 'sdk-pages'),
-    buildsDir: null,
+    builds: null,
     buildsKept: DEFAULT_SDK_BUILDS_KEPT,
   };
 }
@@ -581,7 +567,7 @@ export const MAX_SDK_BUILDS_KEPT = 100;
 export function sdkBuildsFromEnv(
   env: Record<string, string | undefined>,
   resolvePath: (p: string) => string,
-): Pick<SdkFiles, 'buildsDir' | 'buildsKept'> {
+): { buildsDir: string | null; buildsKept: number } {
   const dir = env['SDK_BUILDS_DIR'] || '.data/sdk-builds';
   if (OFF.has(dir.trim().toLowerCase())) return { buildsDir: null, buildsKept: 1 };
   const kept = env['SDK_BUILDS_KEPT'] || String(DEFAULT_SDK_BUILDS_KEPT);
@@ -598,13 +584,13 @@ export function sdkBuildsFromEnv(
 const OFF = new Set(['off', 'false', 'none', '0', 'no']);
 
 /**
- * True when the builds folder holds at least one kept build. The API warns at start in production
- * when it does not: after a first deploy, an empty folder means it does not persist across deploys
- * (a container without a volume), and every earlier pinned URL answers 404.
+ * True when the storage holds at least one kept build under `prefix`. The API warns at start in
+ * production when it does not: after a first deploy, an empty folder means it does not persist across
+ * deploys (a container without a volume), and every earlier pinned URL answers 404.
  */
-export function hasKeptBuilds(dir: string): boolean {
+export async function hasKeptBuilds(store: MediaStorage, prefix = ''): Promise<boolean> {
   try {
-    return readdirSync(dir).some((name) => BUILD_FILE.test(name));
+    return (await store.listByPrefix(`${prefix}taleart.`)).some((e) => BUILD_FILE.test(e.key.slice(prefix.length)));
   } catch {
     return false;
   }

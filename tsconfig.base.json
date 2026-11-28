@@ -29,6 +29,7 @@
       "@taleart/server-analytics": ["./libs/server/analytics/src/index.ts"],
       "@taleart/server-interactive": ["./libs/server/interactive/src/index.ts"],
       "@taleart/server-storage": ["./libs/server/storage/src/index.ts"],
+      "@taleart/server-storage/testing": ["./libs/server/storage/src/testing.ts"],
       "@taleart/server-tales": ["./libs/server/tales/src/index.ts"],
       "@taleart/server-targeting": ["./libs/server/targeting/src/index.ts"],
       "@taleart/server-zones": ["./libs/server/zones/src/index.ts"]

@@ -50,6 +50,7 @@ import {
   type KeyedDeliveryDocument,
   TaleDocumentTooLargeError,
 } from './tale-document';
+import type { MediaStorage } from '@taleart/server-storage';
 import { deliveredGroup, deliveredPlacement, deliveredTale } from './delivery-rule';
 import { groupsAndTalesVisibility, groupVisibilities, taleVisibilities, withVisibility } from './visibility';
 
@@ -1690,14 +1691,11 @@ const UPLOADED_TALE_MEDIA_KEY = /^tales\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-
  */
 export async function sweepUnusedTaleMediaFiles(
   db: TransactionalDb,
-  storage: {
-    listKeys(folder: string): Promise<{ key: string; modifiedAt: Date }[]>;
-    delete(key: string): Promise<void>;
-  },
+  storage: Pick<MediaStorage, 'listByPrefix' | 'delete'>,
   now = Date.now(),
 ): Promise<number> {
   let removed = 0;
-  for (const { key, modifiedAt } of await storage.listKeys('tales')) {
+  for (const { key, modifiedAt } of await storage.listByPrefix('tales/')) {
     if (!UPLOADED_TALE_MEDIA_KEY.test(key) || now - modifiedAt.getTime() < TALE_MEDIA_SWEEP_MIN_AGE_MS) continue;
     const deleted = await withMediaKeyDeletionGuard(db, key, async (inUse) => {
       if (inUse) return false;

@@ -17,6 +17,7 @@ import {
   type ProjectMedia,
 } from '@taleart/contract';
 import { inTransaction, type Db, type TransactionalDb } from '@taleart/server-access';
+import type { MediaStorage } from '@taleart/server-storage';
 import { deliveredGroup, deliveredTale } from './tales';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -223,14 +224,11 @@ export const MEDIA_UPLOAD_SWEEP_MIN_AGE_MS = 60 * 60_000;
  */
 export async function sweepUnusedProjectMediaFiles(
   db: Db,
-  storage: {
-    listKeys(folder: string): Promise<{ key: string; modifiedAt: Date }[]>;
-    delete(key: string): Promise<void>;
-  },
+  storage: Pick<MediaStorage, 'listByPrefix' | 'delete'>,
   now = Date.now(),
 ): Promise<number> {
   let removed = 0;
-  for (const { key, modifiedAt } of await storage.listKeys('media')) {
+  for (const { key, modifiedAt } of await storage.listByPrefix('media/')) {
     if (now - modifiedAt.getTime() < MEDIA_UPLOAD_SWEEP_MIN_AGE_MS) continue;
     const { rows } = await db.query('SELECT 1 FROM project_media WHERE storage_key = $1', [key]);
     if (rows.length > 0) continue;

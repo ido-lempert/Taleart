@@ -18,6 +18,7 @@ import {
   type SystemFontStack,
 } from '@taleart/contract';
 import { inTransaction, type Db, type TransactionalDb } from '@taleart/server-access';
+import type { MediaStorage } from '@taleart/server-storage';
 import { deliveredGroup, deliveredTale } from './tales';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -367,11 +368,8 @@ export async function findPublishedFont(
   return answer(found);
 }
 
-/** A storage adapter that lists a folder's keys, such as the local-disk adapter. */
-export interface ListableStorage {
-  listKeys(folder: string): Promise<{ key: string; modifiedAt: Date }[]>;
-  delete(key: string): Promise<void>;
-}
+/** What the font sweeper needs of a storage adapter: list by prefix and delete. */
+export type ListableStorage = Pick<MediaStorage, 'listByPrefix' | 'delete'>;
 
 /** Font files younger than this are left alone: an upload may be about to commit its row. */
 export const FONT_SWEEP_MIN_AGE_MS = 60 * 60_000;
@@ -383,7 +381,7 @@ export const FONT_SWEEP_MIN_AGE_MS = 60 * 60_000;
  */
 export async function sweepUnusedFontFiles(db: Db, storage: ListableStorage, now = Date.now()): Promise<number> {
   let removed = 0;
-  for (const { key, modifiedAt } of await storage.listKeys('fonts')) {
+  for (const { key, modifiedAt } of await storage.listByPrefix('fonts/')) {
     if (now - modifiedAt.getTime() < FONT_SWEEP_MIN_AGE_MS) continue;
     const { rows } = await db.query('SELECT 1 FROM project_fonts WHERE storage_key = $1', [key]);
     if (rows.length > 0) continue;

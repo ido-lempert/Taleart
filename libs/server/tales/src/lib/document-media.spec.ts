@@ -343,16 +343,16 @@ describe('media of a project', () => {
     const now = Date.parse('2026-10-22T12:00:00Z');
     const old = new Date(now - MEDIA_UPLOAD_SWEEP_MIN_AGE_MS);
     const storage = {
-      listKeys: vi.fn(async () => [
-        { key: 'media/orphan.png', modifiedAt: old },
-        { key: 'media/kept.png', modifiedAt: old },
-        { key: 'media/fresh.png', modifiedAt: new Date(now - 1000) },
+      listByPrefix: vi.fn(async () => [
+        { key: 'media/orphan.png', size: 1, modifiedAt: old },
+        { key: 'media/kept.png', size: 1, modifiedAt: old },
+        { key: 'media/fresh.png', size: 1, modifiedAt: new Date(now - 1000) },
       ]),
       delete: vi.fn(async () => undefined),
     };
     const { db, calls } = fakeDb([{ rows: [] }, { rows: [{}] }]);
     expect(await sweepUnusedProjectMediaFiles(db, storage, now)).toBe(1);
-    expect(storage.listKeys).toHaveBeenCalledWith('media');
+    expect(storage.listByPrefix).toHaveBeenCalledWith('media/');
     expect(storage.delete.mock.calls).toEqual([['media/orphan.png']]);
     expect(calls().map((c) => c[1])).toEqual([['media/orphan.png'], ['media/kept.png']]);
   });

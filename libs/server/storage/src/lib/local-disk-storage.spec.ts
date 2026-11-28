@@ -1,9 +1,18 @@
-import { existsSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { LocalDiskStorage } from './local-disk-storage';
 import { InvalidStorageKeyError } from './media-storage';
+import { describeStoragePortContract } from './storage-contract';
+
+describeStoragePortContract('LocalDiskStorage', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'taleart-contract-'));
+  return {
+    storage: new LocalDiskStorage(join(root, 'media')),
+    cleanup: async () => rmSync(root, { recursive: true, force: true }),
+  };
+});
 
 describe('LocalDiskStorage', () => {
   let root: string;
@@ -97,10 +106,40 @@ describe('LocalDiskStorage', () => {
     writeFileSync(join(dir, 'a.png.2222.tmp'), 'young');
     const hourAgo = (Date.now() - 2 * 60 * 60_000) / 1000;
     utimesSync(join(dir, 'a.png.1111.tmp'), hourAgo, hourAgo);
-    expect((await storage.listKeys('tales')).map((k) => k.key)).toEqual(['tales/a.png']);
-    expect(await storage.listKeys('none')).toEqual([]);
+    expect((await storage.listByPrefix('tales/')).map((k) => k.key)).toEqual(['tales/a.png']);
+    expect(await storage.listByPrefix('none/')).toEqual([]);
     expect(await storage.removeStaleTemporaryFiles('tales', 60 * 60_000)).toBe(1);
     expect(readdirSync(dir).sort()).toEqual(['a.png', 'a.png.2222.tmp']);
+  });
+
+  it('removes stale temporary files from the root with an empty folder', async () => {
+    mkdirSync(join(root, 'media'), { recursive: true });
+    writeFileSync(join(root, 'media', 'x.1111.tmp'), 'old');
+    const old = (Date.now() - 2 * 60 * 60_000) / 1000;
+    utimesSync(join(root, 'media', 'x.1111.tmp'), old, old);
+    expect(await storage.removeStaleTemporaryFiles('', 60 * 60_000)).toBe(1);
+  });
+
+  it('reads a real 5 MB object in streamed ranges', async () => {
+    const big = Buffer.alloc(5 * 1024 * 1024);
+    for (let i = 0; i < big.length; i++) big[i] = i % 251;
+    await storage.put('tales/big.bin', big);
+    const whole = await storage.getStream('tales/big.bin');
+    const parts: Buffer[] = [];
+    for await (const part of whole!.stream) parts.push(part as Buffer);
+    expect(Buffer.concat(parts).equals(big)).toBe(true);
+    const ranged = await storage.getStream('tales/big.bin', { start: 1_000_000, end: 4_000_000 });
+    const got: Buffer[] = [];
+    for await (const part of ranged!.stream) got.push(part as Buffer);
+    expect(Buffer.concat(got).equals(big.subarray(1_000_000, 4_000_001))).toBe(true);
+    ranged!.stream.destroy();
+  });
+
+  it('skips temporary files and unusable names when listing', async () => {
+    await storage.put('tales/a.png', Buffer.from('a'));
+    writeFileSync(join(root, 'media', 'tales', 'a.png.1111.tmp'), 'old');
+    writeFileSync(join(root, 'media', 'tales', 'bad name.png'), 'x');
+    expect((await storage.listByPrefix('')).map((k) => k.key)).toEqual(['tales/a.png']);
   });
 
   it('answers null for a missing key and deletes a missing key quietly', async () => {

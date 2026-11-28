@@ -122,10 +122,10 @@ export function createApp(
   const sdkFiles = { ...defaultSdkFiles(__dirname), ...sdk };
   // The current SDK build and the last ones it served, kept for pinned URLs (story 8.21). Read once
   // now, so the build this API starts with is kept even if no page asks for it before the next one.
-  const sdkBuildsKept = sdkFiles.buildsDir ? Math.max(MIN_SDK_BUILDS_KEPT_WITH_FOLDER, sdkFiles.buildsKept) : 1;
+  const sdkBuildsKept = sdkFiles.builds ? Math.max(MIN_SDK_BUILDS_KEPT_WITH_FOLDER, sdkFiles.buildsKept) : 1;
   const sdkServed = sdkSource(
     sdkFiles.bundleFile,
-    sdkBuilds(sdkFiles.buildsDir, sdkBuildsKept, sdkFiles.warn),
+    sdkBuilds(sdkFiles.builds, sdkBuildsKept, sdkFiles.warn),
     sdkFiles.stableMs,
   );
   void sdkServed.current().catch(() => undefined);

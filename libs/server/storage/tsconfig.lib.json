@@ -11,6 +11,8 @@
     "vite.config.mts",
     "vitest.config.ts",
     "vitest.config.mts",
+    "src/testing.ts",
+    "src/lib/storage-contract.ts",
     "src/**/*.test.ts",
     "src/**/*.spec.ts",
     "src/**/*.test.tsx",

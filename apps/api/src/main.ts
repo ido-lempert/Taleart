@@ -132,7 +132,13 @@ async function start(): Promise<void> {
   );
   // The Web SDK bundle host pages load from <PUBLIC_API_URL>/sdk/v1/taleart.js (epic UX rework R13):
   // the build copies dist/libs/web-sdk/index.js next to main.js; WEB_SDK_FILE names another file.
-  const sdk = { bundleFile: webSdkFile, ...sdkBuildsConfig, warn: (msg: string, err?: unknown) => log('warn', msg, err) };
+  const sdkBuildsStorage = sdkBuildsConfig.buildsDir ? new LocalDiskStorage(sdkBuildsConfig.buildsDir) : null;
+  const sdk = {
+    bundleFile: webSdkFile,
+    builds: sdkBuildsStorage,
+    buildsKept: sdkBuildsConfig.buildsKept,
+    warn: (msg: string, err?: unknown) => log('warn', msg, err),
+  };
   log(
     'info',
     `Web SDK at ${publicApiUrl}${SDK_BUNDLE_PATH} from ${webSdkFile}${existsSync(webSdkFile) ? '' : ' (missing: answers 404 until it is built)'}`,
@@ -145,7 +151,7 @@ async function start(): Promise<void> {
   );
   // Read before the app keeps the build it starts with: an empty folder in production means either
   // a first deploy or a folder that does not survive deploys (no volume), where pinned pages break.
-  if (process.env['NODE_ENV'] === 'production' && sdkBuildsConfig.buildsDir && !hasKeptBuilds(sdkBuildsConfig.buildsDir)) {
+  if (process.env['NODE_ENV'] === 'production' && sdkBuildsConfig.buildsDir && sdkBuildsStorage && !(await hasKeptBuilds(sdkBuildsStorage))) {
     log(
       'warn',
       `SDK_BUILDS_DIR ${sdkBuildsConfig.buildsDir} holds no earlier Web SDK builds. Unless this is the first deploy, it does not persist across deploys: put it on a volume, or pages pinned to earlier builds answer 404.`,

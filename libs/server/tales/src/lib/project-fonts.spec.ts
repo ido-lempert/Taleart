@@ -203,17 +203,17 @@ describe('project fonts', () => {
     const now = Date.now();
     const old = new Date(now - FONT_SWEEP_MIN_AGE_MS - 1);
     const storage = {
-      listKeys: vi.fn(async () => [
-        { key: 'fonts/orphan.woff2', modifiedAt: old },
-        { key: 'fonts/named.woff2', modifiedAt: old },
-        { key: 'fonts/young.woff2', modifiedAt: new Date(now) },
+      listByPrefix: vi.fn(async () => [
+        { key: 'fonts/orphan.woff2', size: 1, modifiedAt: old },
+        { key: 'fonts/named.woff2', size: 1, modifiedAt: old },
+        { key: 'fonts/young.woff2', size: 1, modifiedAt: new Date(now) },
       ]),
       delete: vi.fn(async () => undefined),
     };
     const { db } = fakeDb([{ rows: [] }, { rows: [{}] }]);
     expect(await sweepUnusedFontFiles(db, storage, now)).toBe(1);
     expect(storage.delete).toHaveBeenCalledWith('fonts/orphan.woff2');
-    expect(storage.listKeys).toHaveBeenCalledWith('fonts');
+    expect(storage.listByPrefix).toHaveBeenCalledWith('fonts/');
   });
 
   it('replaces project fonts with the fallback stack, keeping a document without any as it is', () => {

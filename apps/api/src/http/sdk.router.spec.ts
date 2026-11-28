@@ -17,7 +17,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import type { PasskeyVerifier } from '@taleart/server-access';
-import type { MediaStorage } from '@taleart/server-storage';
+import { LocalDiskStorage, type MediaStorage } from '@taleart/server-storage';
 import type { FrameTypeRegistry } from '@taleart/server-zones';
 import type { Pool } from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -314,7 +314,7 @@ describe('pinned URLs of earlier builds (story 8.21)', () => {
       { rateLimit: null },
       {
         bundleFile,
-        buildsDir: options.folder === undefined ? buildsDir : options.folder,
+        builds: options.folder === null ? null : new LocalDiskStorage(options.folder ?? buildsDir),
         buildsKept: options.kept ?? 3,
         warn: (msg) => warnings.push(msg),
         stableMs: options.stableMs ?? 0,
@@ -543,13 +543,13 @@ describe('pinned URLs of earlier builds (story 8.21)', () => {
     writeFileSync(fresh, 'half');
     const old = new Date(Date.now() - 11 * 60 * 1000);
     utimesSync(stale, old, old);
-    await sdkBuilds(buildsDir, 2).record(toServedFile(Buffer.from('x')));
+    await sdkBuilds(new LocalDiskStorage(buildsDir), 2).record(toServedFile(Buffer.from('x')));
     expect(existsSync(stale)).toBe(false);
     expect(existsSync(fresh)).toBe(true);
   });
 
   it('writes each build whole, so another API sharing the folder never reads half of one', async () => {
-    const builds = sdkBuilds(buildsDir, 2);
+    const builds = sdkBuilds(new LocalDiskStorage(buildsDir), 2);
     const a = toServedFile(Buffer.from('a'.repeat(100_000)));
     const b = toServedFile(Buffer.from('b'.repeat(100_000)));
     await Promise.all([builds.record(a), builds.record(b), builds.record(a)]);
@@ -558,6 +558,14 @@ describe('pinned URLs of earlier builds (story 8.21)', () => {
     expect((await builds.read(a.hash))?.body.equals(a.body)).toBe(true);
     expect(await builds.read('../../etc/passwd')).toBeNull();
     expect(await builds.read('AAAAAAAAAAAAAAAA')).toBeNull();
+  });
+
+  it('keeps builds under a key prefix, as an object store with a shared bucket would', async () => {
+    const builds = sdkBuilds(new LocalDiskStorage(buildsDir), 2, undefined, 'sdk-builds/');
+    const a = toServedFile(Buffer.from('prefixed a'));
+    await builds.record(a);
+    expect(readdirSync(join(buildsDir, 'sdk-builds'))).toEqual([`taleart.${a.hash}.js`]);
+    expect((await builds.read(a.hash))?.body.equals(a.body)).toBe(true);
   });
 
   it('lets two API processes record and prune at once, each keeping its own build', async () => {
@@ -569,8 +577,8 @@ describe('pinned URLs of earlier builds (story 8.21)', () => {
       utimesSync(join(buildsDir, `taleart.${file.hash}.js`), old, old);
     }
     const said: string[] = [];
-    const first = sdkBuilds(buildsDir, 2, (msg) => said.push(msg));
-    const second = sdkBuilds(buildsDir, 2, (msg) => said.push(msg));
+    const first = sdkBuilds(new LocalDiskStorage(buildsDir), 2, (msg) => said.push(msg));
+    const second = sdkBuilds(new LocalDiskStorage(buildsDir), 2, (msg) => said.push(msg));
     const x = toServedFile(Buffer.from('build x'));
     const y = toServedFile(Buffer.from('build yy'));
     await Promise.all([first.record(x), second.record(y), first.record(x), second.record(y)]);
@@ -583,7 +591,7 @@ describe('pinned URLs of earlier builds (story 8.21)', () => {
   });
 
   it('keeps at most `keep` readers, and none for a hash that reads as gone', async () => {
-    const builds = sdkBuilds(buildsDir, 2);
+    const builds = sdkBuilds(new LocalDiskStorage(buildsDir), 2);
     const files = ['p', 'qq', 'rrr'].map((t) => toServedFile(Buffer.from(t)));
     for (const file of files) await builds.record(file);
     // Only the last two are kept; the first reads as gone.
@@ -611,7 +619,7 @@ describe('chunks of the bundle (AD-16): served by name, and kept with the build 
       { publicApiUrl: 'https://api.example.com' },
       undefined,
       { rateLimit: null },
-      { bundleFile, buildsDir, buildsKept: kept, warn: () => undefined, stableMs: 0 },
+      { bundleFile, builds: new LocalDiskStorage(buildsDir), buildsKept: kept, warn: () => undefined, stableMs: 0 },
     ).listen(0);
     servers.push(server);
     await new Promise<void>((resolve) => server.once('listening', () => resolve()));
@@ -762,14 +770,14 @@ describe('sdkBuildsFromEnv', () => {
     expect(sdkBuildsFromEnv({ SDK_BUILDS_KEPT: '100' }, (p) => p).buildsKept).toBe(100);
   });
 
-  it('tells whether a folder holds a kept build (the production start warning)', () => {
+  it('tells whether a folder holds a kept build (the production start warning)', async () => {
     const folder = mkdtempSync(join(tmpdir(), 'taleart-sdk-kept-'));
     try {
-      expect(hasKeptBuilds(join(folder, 'missing'))).toBe(false);
+      expect(await hasKeptBuilds(new LocalDiskStorage(join(folder, 'missing')))).toBe(false);
       writeFileSync(join(folder, 'notes.txt'), '');
-      expect(hasKeptBuilds(folder)).toBe(false);
+      expect(await hasKeptBuilds(new LocalDiskStorage(folder))).toBe(false);
       writeFileSync(join(folder, 'taleart.AAAAAAAAAAAAAAAA.js'), '');
-      expect(hasKeptBuilds(folder)).toBe(true);
+      expect(await hasKeptBuilds(new LocalDiskStorage(folder))).toBe(true);
     } finally {
       rmSync(folder, { recursive: true, force: true });
     }
