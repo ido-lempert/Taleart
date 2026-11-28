@@ -45,6 +45,21 @@ services:
       DELIVERY_RATE_LIMIT_PER_SECOND: ${DELIVERY_RATE_LIMIT_PER_SECOND:-}
       DATABASE_POOL_MAX: ${DATABASE_POOL_MAX:-20}
       SDK_BUILDS_KEPT: ${SDK_BUILDS_KEPT:-5}
+      # Every other API variable of deploy/contract/env-contract.json, empty-safe: empty means the default.
+      # The entrypoint derives RP_ID, RP_ORIGIN and PUBLIC_API_URL from TALEART_URL when they are empty.
+      NODE_ENV: ${NODE_ENV:-production}
+      PORT: ${PORT:-3333}
+      PUBLIC_API_URL: ${PUBLIC_API_URL:-}
+      RP_ID: ${RP_ID:-}
+      RP_ORIGIN: ${RP_ORIGIN:-}
+      MEDIA_DIR: ${MEDIA_DIR:-/data/media}
+      SDK_BUILDS_DIR: ${SDK_BUILDS_DIR:-/data/sdk-builds}
+      WEB_SDK_FILE: ${WEB_SDK_FILE:-}
+      PROJECT_MEDIA_MAX_FILES: ${PROJECT_MEDIA_MAX_FILES:-}
+      PROJECT_MEDIA_MAX_BYTES: ${PROJECT_MEDIA_MAX_BYTES:-}
+      TALEART_MCP: ${TALEART_MCP:-}
+      TALE_MEDIA_MIGRATION: ${TALE_MEDIA_MIGRATION:-}
+      TALE_TEST_ELEMENT_TYPES: ${TALE_TEST_ELEMENT_TYPES:-}
     volumes:
       - media:/data/media
       - sdk-builds:/data/sdk-builds

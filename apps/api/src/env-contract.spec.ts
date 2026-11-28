@@ -1,0 +1,172 @@
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { parse } from 'yaml';
+// @ts-ignore: a plain .mjs module without types
+import { envExample } from '../../../deploy/contract/generate-env-example.mjs';
+import { CUSTOM_VARIABLES, type EnvContract, validateEnv } from './env-contract';
+
+const ROOT = resolve(__dirname, '../../..');
+const read = (file: string) => readFileSync(join(ROOT, file), 'utf8');
+const contract = JSON.parse(read('deploy/contract/env-contract.json')) as EnvContract;
+const names = new Set(contract.variables.map((v) => v.name));
+
+/** The variables of a .env file's lines (`NAME=value`), comments skipped. */
+function dotenv(text: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const line of text.split('\n')) {
+    const m = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/.exec(line);
+    if (m) out[m[1]] = m[2];
+  }
+  return out;
+}
+
+describe('validateEnv', () => {
+  it('accepts no variables and the previous release defaults, naming nothing', () => {
+    expect(validateEnv({}, contract)).toEqual({ errors: [], warnings: [] });
+    const previous = { DATABASE_POOL_MAX: '20', SDK_BUILDS_KEPT: '5', TRUST_PROXY: '1', TALEART_SETUP_PASSWORD: 'false', DELIVERY_RATE_LIMIT_BURST: '' };
+    expect(validateEnv(previous, contract)).toEqual({ errors: [], warnings: [] });
+  });
+
+  it('names the variable of an invalid known value', () => {
+    const report = validateEnv({ DATABASE_POOL_MAX: 'abc', TALEART_MCP: 'maybe' }, contract);
+    expect(report.errors).toHaveLength(2);
+    expect(report.errors.join('\n')).toContain('DATABASE_POOL_MAX');
+    expect(report.errors.join('\n')).toContain('TALEART_MCP');
+  });
+
+  it('checks ranges and the complex variables with the code own parsers', () => {
+    expect(validateEnv({ PORT: '70000' }, contract).errors[0]).toContain('PORT');
+    expect(validateEnv({ TRUST_PROXY: '99' }, contract).errors[0]).toContain('TRUST_PROXY');
+    expect(validateEnv({ TRUST_PROXY: '10.0.0.0/8,loopback' }, contract).errors).toEqual([]);
+    expect(validateEnv({ DELIVERY_RATE_LIMIT_BURST: '5', DELIVERY_RATE_LIMIT_PER_SECOND: '0' }, contract).errors).toHaveLength(1);
+    expect(validateEnv({ SDK_BUILDS_KEPT: '1' }, contract).errors[0]).toContain('SDK_BUILDS_KEPT');
+    expect(validateEnv({ WEB_SDK_FILE: 'sdk.txt' }, contract).errors[0]).toContain('WEB_SDK_FILE');
+    expect(validateEnv({ TALE_TEST_ELEMENT_TYPES: 'on', NODE_ENV: 'production' }, contract).errors[0]).toContain('TALE_TEST_ELEMENT_TYPES');
+    expect(validateEnv({ TALE_TEST_ELEMENT_TYPES: 'on', NODE_ENV: 'test' }, contract).errors).toEqual([]);
+    expect(validateEnv({ PROJECT_MEDIA_MAX_FILES: '0' }, contract).errors[0]).toContain('PROJECT_MEDIA_MAX_FILES');
+  });
+
+  it('warns once about an unknown name with a declared prefix, and ignores other names', () => {
+    const report = validateEnv({ TALEART_TYPO: '1', PATH: '/bin', HOME: '/root', TALEART_TOKEN: 'x' }, contract);
+    expect(report.errors).toEqual([]);
+    expect(report.warnings).toHaveLength(1);
+    expect(report.warnings[0]).toContain('TALEART_TYPO');
+  });
+
+  it('treats an empty value as unset', () => {
+    const empty = { PORT: '', TALEART_SECRET_KEY: '', DATABASE_POOL_MAX: '', TALEART_MCP: '', TRUST_PROXY: '', SDK_BUILDS_KEPT: '', TALE_TEST_ELEMENT_TYPES: '' };
+    expect(validateEnv(empty, contract)).toEqual({ errors: [], warnings: [] });
+  });
+
+  it('never prints a secret value', () => {
+    const secretContract: EnvContract = {
+      contractVersion: '9.9.9',
+      prefixes: [],
+      variables: [{ name: 'SECRET_PORT', type: 'int', scope: ['api'], secret: true, derived: false, description: '' }],
+    };
+    const report = validateEnv({ SECRET_PORT: 'hunter2-not-a-number' }, secretContract);
+    expect(report.errors).toHaveLength(1);
+    expect(report.errors[0]).toContain('SECRET_PORT');
+    expect(report.errors[0]).not.toContain('hunter2');
+  });
+});
+
+describe('the contract file', () => {
+  it('has a version, unique names and a checker for every custom variable', () => {
+    expect(contract.contractVersion).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(names.size).toBe(contract.variables.length);
+    const custom = contract.variables.filter((v) => v.type === 'custom').map((v) => v.name).sort();
+    expect(custom).toEqual([...CUSTOM_VARIABLES].sort());
+  });
+
+  it('lists the client-only variables with scope client, so they are known and silent', () => {
+    const client = contract.variables.filter((v) => v.scope.includes('client')).map((v) => v.name);
+    expect(client.sort()).toEqual(['TALEART_API_URL', 'TALEART_CONFIG_DIR', 'TALEART_NO_INPUT', 'TALEART_PROJECT', 'TALEART_TOKEN']);
+  });
+});
+
+function sourceFiles(dir: string): string[] {
+  const out: string[] = [];
+  for (const entry of readdirSync(dir)) {
+    const path = join(dir, entry);
+    if (statSync(path).isDirectory()) out.push(...sourceFiles(path));
+    else if (/\.ts$/.test(entry) && !/\.(spec|test)\.ts$/.test(entry)) out.push(path);
+  }
+  return out;
+}
+
+describe('the code reads exactly the contract', () => {
+  const files = [...sourceFiles(join(ROOT, 'apps/api/src')), ...sourceFiles(join(ROOT, 'libs/server')), join(ROOT, 'apps/dashboard/src/server.ts')];
+  const patterns = [
+    /\benv\[\s*'([A-Z][A-Z0-9_]*)'\s*\]/g,
+    /\bprocess\.env\.([A-Z][A-Z0-9_]*)/g,
+    /_ENV\s*=\s*'([A-Z][A-Z0-9_]*)'/g,
+    /\bread\('([A-Z][A-Z0-9_]*)'/g,
+    /\bpositive\('([A-Z][A-Z0-9_]*)'/g,
+  ];
+  const found = new Map<string, string>();
+  for (const file of files) {
+    const text = readFileSync(file, 'utf8');
+    for (const pattern of patterns) for (const m of text.matchAll(pattern)) if (!found.has(m[1])) found.set(m[1], file.replace(ROOT + '/', ''));
+  }
+
+  it('finds the variables it should (the scan is not empty)', () => {
+    expect(found.has('DATABASE_URL')).toBe(true);
+    expect(found.has('TALEART_SECRET_KEY')).toBe(true);
+    expect(found.has('DELIVERY_RATE_LIMIT_BURST')).toBe(true);
+  });
+
+  it('has a contract entry for every name the source reads', () => {
+    const missing = [...found].filter(([name]) => !names.has(name)).map(([name, file]) => `${name} (read in ${file})`);
+    expect(missing, `Add these to deploy/contract/env-contract.json: ${missing.join(', ')}`).toEqual([]);
+  });
+
+  it('has no api or dashboard entry the source no longer reads', () => {
+    const stale = contract.variables.filter((v) => v.scope.some((s) => s === 'api' || s === 'dashboard') && !found.has(v.name)).map((v) => v.name);
+    expect(stale, `Remove or rescope these in deploy/contract/env-contract.json: ${stale.join(', ')}`).toEqual([]);
+  });
+});
+
+describe('Compose and the contract', () => {
+  type Service = { environment?: Record<string, unknown> };
+  const files = ['docker-compose.yml', 'deploy/docker-compose.external-proxy.yml'];
+  const compose = parse(read('docker-compose.yml')) as { services: Record<string, Service> };
+
+  it('passes every api-scope variable to the api service and nothing the contract lacks', () => {
+    const passed = Object.keys(compose.services['api'].environment ?? {});
+    const wanted = contract.variables.filter((v) => v.scope.includes('api')).map((v) => v.name);
+    expect(wanted.filter((n) => !passed.includes(n)), 'in the contract, missing in docker-compose.yml').toEqual([]);
+    const extra = passed.filter((n) => !names.has(n) || !contract.variables.find((v) => v.name === n)?.scope.some((s) => s === 'api' || s === 'entrypoint'));
+    expect(extra, 'in docker-compose.yml, not an api variable of the contract').toEqual([]);
+  });
+
+  it('knows every other variable the compose files name', () => {
+    for (const service of ['dashboard', 'proxy']) {
+      for (const name of Object.keys(compose.services[service].environment ?? {})) expect(names.has(name), `${service}: ${name}`).toBe(true);
+    }
+    for (const file of files) {
+      for (const m of read(file).matchAll(/\$\{([A-Z][A-Z0-9_]*)/g)) expect(names.has(m[1]), `${file}: ${m[1]}`).toBe(true);
+    }
+  });
+
+  it('keeps the contract compose default as the empty-safe default', () => {
+    const text = read('docker-compose.yml');
+    for (const v of contract.variables) {
+      if (v.defaults?.compose === undefined || !v.scope.includes('api')) continue;
+      expect(text, `${v.name} compose default`).toContain('${' + v.name + ':-' + v.defaults.compose + '}');
+    }
+  });
+});
+
+describe('the example files', () => {
+  it('.env.example is what the generator writes', () => {
+    expect(read('.env.example')).toBe(envExample(contract));
+  });
+
+  it('.env.docker.example uses contract names and valid values, and validates clean', () => {
+    const env = dotenv(read('.env.docker.example'));
+    const unknown = Object.keys(env).filter((n) => !names.has(n));
+    expect(unknown, 'in .env.docker.example, not in the contract').toEqual([]);
+    expect(validateEnv(env, contract)).toEqual({ errors: [], warnings: [] });
+  });
+});

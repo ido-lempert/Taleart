@@ -75,6 +75,13 @@
         "command": "node apps/api/scripts/tale-media-rollback.mjs"
       }
     },
+    "generate-env-example": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "command": "node deploy/contract/generate-env-example.mjs"
+      }
+    },
     "check-sdk-assets": {
       "executor": "nx:run-commands",
       "cache": false,

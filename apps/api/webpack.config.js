@@ -49,6 +49,8 @@ module.exports = {
         './src/assets',
         // The frame-type registry is configuration read at start (AD-5).
         { input: '../../libs/contract/frame-types', glob: '*.json', output: 'frame-types' },
+        // The environment contract (AD-19), read at start to validate the environment.
+        { input: '../../deploy/contract', glob: 'env-contract.json', output: '.' },
         // The test page (epic UX rework R13), and the Web SDK bundle it and host pages load
         // (web-sdk is an implicit dependency, so its build runs first).
         { input: './src/sdk-pages', glob: 'test-page.{html,js,css}', output: 'sdk-pages' },

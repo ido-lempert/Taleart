@@ -1,0 +1,518 @@
+{
+  "contractVersion": "1.0.0",
+  "description": "Every environment variable the TaleArt API, dashboard server and Compose files use (spine AD-19). Scopes: api, dashboard, entrypoint, compose, test, client.",
+  "prefixes": [
+    "TALEART_",
+    "TALE_"
+  ],
+  "variables": [
+    {
+      "name": "DATABASE_URL",
+      "type": "string",
+      "scope": [
+        "api"
+      ],
+      "secret": true,
+      "defaults": {
+        "code": "postgres://taleart:taleart@localhost:5432/taleart"
+      },
+      "derived": false,
+      "description": "PostgreSQL connection string for the API."
+    },
+    {
+      "name": "DATABASE_POOL_MAX",
+      "type": "int",
+      "scope": [
+        "api",
+        "compose"
+      ],
+      "min": 1,
+      "defaults": {
+        "code": "20",
+        "compose": "20"
+      },
+      "secret": false,
+      "derived": false,
+      "description": "Connections the API's pool holds. The import worker's media copies use at most this less 6 at once, so the\ndashboard's requests keep connections while an import runs."
+    },
+    {
+      "name": "PORT",
+      "type": "int",
+      "scope": [
+        "api",
+        "dashboard"
+      ],
+      "min": 1,
+      "max": 65535,
+      "defaults": {
+        "code": "3333",
+        "image": "3333",
+        "compose": "3333"
+      },
+      "secret": false,
+      "derived": false,
+      "description": "Port the API listens on (the dashboard server listens on 4000 by default)."
+    },
+    {
+      "name": "PUBLIC_API_URL",
+      "type": "string",
+      "scope": [
+        "api"
+      ],
+      "derived": true,
+      "defaults": {
+        "code": "http://localhost:3333",
+        "compose": ""
+      },
+      "secret": false,
+      "description": "The API's public origin (scheme, host and port). The Delivery API builds absolute public\nmedia URLs from it, such as http://localhost:3333/media/tales/<uuid>.png."
+    },
+    {
+      "name": "MEDIA_DIR",
+      "type": "string",
+      "scope": [
+        "api"
+      ],
+      "defaults": {
+        "code": ".data/media",
+        "image": "/data/media",
+        "compose": "/data/media"
+      },
+      "secret": false,
+      "derived": false,
+      "description": "Folder for uploaded media, relative to where the API starts (the repo root under nx serve)."
+    },
+    {
+      "name": "SDK_BUILDS_DIR",
+      "type": "string",
+      "scope": [
+        "api"
+      ],
+      "defaults": {
+        "code": ".data/sdk-builds",
+        "image": "/data/sdk-builds",
+        "compose": "/data/sdk-builds"
+      },
+      "secret": false,
+      "derived": false,
+      "description": "Folder where the API keeps the Web SDK builds it served, so pages that pin /sdk/v1/taleart.<hash>.js\nwith Subresource Integrity keep working after the next SDK builds; relative to where the API starts\n(unset or empty: this default). It must persist across deploys (a volume, in a container), stay\noutside dist (a rebuild replaces dist), and be shared by every API process serving the same URLs, on\nhosts with synchronised clocks. In production the API warns at start when it holds no build.\n`off` (or false, none, no, 0, in any case) keeps only the current build."
+    },
+    {
+      "name": "SDK_BUILDS_KEPT",
+      "type": "custom",
+      "scope": [
+        "api",
+        "compose"
+      ],
+      "rule": "whole number from 2 to 100 (sdkBuildsFromEnv)",
+      "defaults": {
+        "code": "5",
+        "compose": "5"
+      },
+      "secret": false,
+      "derived": false,
+      "description": "How many SDK builds stay at their pinned URLs, the current one included: 2 to 100 (an old and a new\nprocess each keep their build during a rolling deploy)."
+    },
+    {
+      "name": "WEB_SDK_FILE",
+      "type": "custom",
+      "scope": [
+        "api"
+      ],
+      "rule": "a .js or .mjs file name (webSdkFileFromEnv)",
+      "defaults": {
+        "compose": ""
+      },
+      "secret": false,
+      "derived": false,
+      "description": "The Web SDK bundle served at /sdk/v1/taleart.js: a .js file. Unset: the one the build copied next to main.js."
+    },
+    {
+      "name": "PROJECT_MEDIA_MAX_FILES",
+      "type": "number",
+      "scope": [
+        "api"
+      ],
+      "min": 0,
+      "minExclusive": true,
+      "defaults": {
+        "code": "500",
+        "compose": ""
+      },
+      "secret": false,
+      "derived": false,
+      "description": "A project's media cap: the most files."
+    },
+    {
+      "name": "PROJECT_MEDIA_MAX_BYTES",
+      "type": "number",
+      "scope": [
+        "api"
+      ],
+      "min": 0,
+      "minExclusive": true,
+      "defaults": {
+        "code": "2147483648",
+        "compose": ""
+      },
+      "secret": false,
+      "derived": false,
+      "description": "A project's media cap: the most bytes in all (2 GB)."
+    },
+    {
+      "name": "TALEART_MCP",
+      "type": "enum",
+      "scope": [
+        "api"
+      ],
+      "values": [
+        "on",
+        "off"
+      ],
+      "defaults": {
+        "code": "on",
+        "compose": ""
+      },
+      "secret": false,
+      "derived": false,
+      "description": "The MCP server (/api/v1/mcp/sse, for MCP clients such as Claude Code, with an API token): on by default.\n`off` turns it off for the whole install: its paths answer 404. Any other value stops the API at start."
+    },
+    {
+      "name": "RP_ID",
+      "type": "string",
+      "scope": [
+        "api"
+      ],
+      "derived": true,
+      "defaults": {
+        "code": "localhost",
+        "compose": ""
+      },
+      "secret": false,
+      "description": "Passkey relying party ID: the dashboard's domain, without scheme or port."
+    },
+    {
+      "name": "RP_ORIGIN",
+      "type": "string",
+      "scope": [
+        "api"
+      ],
+      "derived": true,
+      "defaults": {
+        "code": "http://localhost:4200",
+        "compose": ""
+      },
+      "secret": false,
+      "description": "The dashboard's exact origin (scheme, host and port). Passkeys only verify from this origin;\nan https origin also makes the session cookie Secure. Invitation links point here too."
+    },
+    {
+      "name": "TALEART_SECRET_KEY",
+      "type": "string",
+      "scope": [
+        "api",
+        "compose"
+      ],
+      "secret": true,
+      "defaults": {
+        "code": "",
+        "compose": ""
+      },
+      "derived": false,
+      "description": "Encrypts the sign-in provider secrets stored in the database: 32 random bytes, base64\n(openssl rand -base64 32). Empty: the API runs but refuses to save provider secrets."
+    },
+    {
+      "name": "TALEART_SETUP_PASSWORD",
+      "type": "enum",
+      "scope": [
+        "api",
+        "compose"
+      ],
+      "values": [
+        "true",
+        "false"
+      ],
+      "defaults": {
+        "code": "false",
+        "compose": "false"
+      },
+      "secret": false,
+      "derived": false,
+      "description": "true lets the first admin set up with a username and password instead of a passkey. Off by default."
+    },
+    {
+      "name": "TALEART_SEED_DEMO",
+      "type": "enum",
+      "scope": [
+        "api",
+        "compose"
+      ],
+      "values": [
+        "true",
+        "false"
+      ],
+      "defaults": {
+        "code": "false",
+        "compose": "false"
+      },
+      "secret": false,
+      "derived": false,
+      "description": "true fills a new install with the demo project for the first admin, right after setup.\nIt only ever runs for the first admin of an empty install."
+    },
+    {
+      "name": "TRUST_PROXY",
+      "type": "custom",
+      "scope": [
+        "api",
+        "compose"
+      ],
+      "rule": "a hop count from 1 to 10 or a list of addresses (trustProxyFromEnv)",
+      "defaults": {
+        "image": "1",
+        "compose": "1"
+      },
+      "secret": false,
+      "derived": false,
+      "description": "Proxies in front of the API: the number of hops X-Forwarded-For is trusted for (1 to 10), or a comma-separated\nlist of addresses, CIDR ranges, loopback, linklocal and uniquelocal. Used for the rate limit."
+    },
+    {
+      "name": "DELIVERY_RATE_LIMIT_BURST",
+      "type": "custom",
+      "scope": [
+        "api",
+        "compose"
+      ],
+      "rule": "a whole number of at least 1, or 0 (deliveryRateLimitFromEnv)",
+      "defaults": {
+        "compose": ""
+      },
+      "secret": false,
+      "derived": false,
+      "description": "The Delivery API's limit per visitor: requests at once (a whole number; 0 turns the limit off)."
+    },
+    {
+      "name": "DELIVERY_RATE_LIMIT_PER_SECOND",
+      "type": "custom",
+      "scope": [
+        "api",
+        "compose"
+      ],
+      "rule": "a number above 0 (deliveryRateLimitFromEnv)",
+      "defaults": {
+        "compose": ""
+      },
+      "secret": false,
+      "derived": false,
+      "description": "The Delivery API's limit per visitor: requests per second (a number above 0)."
+    },
+    {
+      "name": "TALE_MEDIA_MIGRATION",
+      "type": "string",
+      "scope": [
+        "api"
+      ],
+      "defaults": {
+        "code": "on",
+        "compose": ""
+      },
+      "secret": false,
+      "derived": false,
+      "description": "`off` skips the tales' media migration at start and while the API runs; anything else leaves it on."
+    },
+    {
+      "name": "NODE_ENV",
+      "type": "string",
+      "scope": [
+        "api"
+      ],
+      "defaults": {
+        "image": "production",
+        "compose": "production"
+      },
+      "secret": false,
+      "derived": false,
+      "description": "Node environment. `development` or `test` allow TALE_TEST_ELEMENT_TYPES=on; production deployments set\n`production` (or leave it unset)."
+    },
+    {
+      "name": "TALE_TEST_ELEMENT_TYPES",
+      "type": "custom",
+      "scope": [
+        "api"
+      ],
+      "rule": "on or off; on needs NODE_ENV development or test (testElementTypesFromEnv)",
+      "defaults": {
+        "code": "off",
+        "compose": ""
+      },
+      "secret": false,
+      "derived": false,
+      "description": "Tests and development only: `on` accepts the element-type registry's test-only types in tale documents.\nWith any NODE_ENV but `development` or `test`, `on` stops the API at start."
+    },
+    {
+      "name": "TEST_DATABASE_URL",
+      "type": "string",
+      "scope": [
+        "test"
+      ],
+      "secret": true,
+      "defaults": {
+        "code": "postgres://taleart:taleart@localhost:5432/taleart_test"
+      },
+      "derived": false,
+      "description": "Integration tests only: a database whose name ends in _test (the tests clear its tables)."
+    },
+    {
+      "name": "TALEART_URL",
+      "type": "string",
+      "scope": [
+        "entrypoint",
+        "compose"
+      ],
+      "secret": false,
+      "derived": false,
+      "description": "The exact address people open the dashboard at, no trailing slash. The passkey domain (RP_ID), the passkey origin\n(RP_ORIGIN), the media and SDK public URL (PUBLIC_API_URL) and the dashboard host are derived from it."
+    },
+    {
+      "name": "NG_ALLOWED_HOSTS",
+      "type": "string",
+      "scope": [
+        "entrypoint"
+      ],
+      "derived": true,
+      "secret": false,
+      "description": "The host names the dashboard answers for; the dashboard entrypoint takes it from TALEART_URL unless set."
+    },
+    {
+      "name": "POSTGRES_PASSWORD",
+      "type": "string",
+      "scope": [
+        "compose"
+      ],
+      "secret": true,
+      "derived": false,
+      "description": "PostgreSQL password for Compose. There is no default: compose refuses to start without it."
+    },
+    {
+      "name": "TALEART_VERSION",
+      "type": "string",
+      "scope": [
+        "compose"
+      ],
+      "defaults": {
+        "compose": "local"
+      },
+      "secret": false,
+      "derived": false,
+      "description": "Image tag. `local` builds the images here; `latest` or a version uses the ones from Docker Hub."
+    },
+    {
+      "name": "TALEART_HTTP_PORT",
+      "type": "int",
+      "scope": [
+        "compose"
+      ],
+      "min": 1,
+      "max": 65535,
+      "defaults": {
+        "compose": "80"
+      },
+      "secret": false,
+      "derived": false,
+      "description": "Host HTTP port of the bundled proxy."
+    },
+    {
+      "name": "TALEART_HTTPS_PORT",
+      "type": "int",
+      "scope": [
+        "compose"
+      ],
+      "min": 1,
+      "max": 65535,
+      "defaults": {
+        "compose": "443"
+      },
+      "secret": false,
+      "derived": false,
+      "description": "Host HTTPS port of the bundled proxy."
+    },
+    {
+      "name": "TALEART_API_PORT",
+      "type": "int",
+      "scope": [
+        "compose"
+      ],
+      "min": 1,
+      "max": 65535,
+      "defaults": {
+        "compose": "3333"
+      },
+      "secret": false,
+      "derived": false,
+      "description": "With deploy/docker-compose.external-proxy.yml: the loopback port of the api."
+    },
+    {
+      "name": "TALEART_DASHBOARD_PORT",
+      "type": "int",
+      "scope": [
+        "compose"
+      ],
+      "min": 1,
+      "max": 65535,
+      "defaults": {
+        "compose": "4000"
+      },
+      "secret": false,
+      "derived": false,
+      "description": "With deploy/docker-compose.external-proxy.yml: the loopback port of the dashboard."
+    },
+    {
+      "name": "TALEART_API_URL",
+      "type": "string",
+      "scope": [
+        "client"
+      ],
+      "secret": false,
+      "derived": false,
+      "description": "CLI only: the API the command line talks to."
+    },
+    {
+      "name": "TALEART_CONFIG_DIR",
+      "type": "string",
+      "scope": [
+        "client"
+      ],
+      "secret": false,
+      "derived": false,
+      "description": "CLI only: the folder holding its saved sign-in."
+    },
+    {
+      "name": "TALEART_NO_INPUT",
+      "type": "string",
+      "scope": [
+        "client"
+      ],
+      "secret": false,
+      "derived": false,
+      "description": "CLI only: never prompt."
+    },
+    {
+      "name": "TALEART_PROJECT",
+      "type": "string",
+      "scope": [
+        "client"
+      ],
+      "secret": false,
+      "derived": false,
+      "description": "CLI only: the project a command works on."
+    },
+    {
+      "name": "TALEART_TOKEN",
+      "type": "string",
+      "scope": [
+        "client"
+      ],
+      "secret": true,
+      "derived": false,
+      "description": "CLI only: the API token a command signs in with."
+    }
+  ]
+}

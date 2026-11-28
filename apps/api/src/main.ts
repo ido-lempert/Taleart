@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { assertEmojiCheckSupported, DELIVERY_API_BASE, PUBLIC_MEDIA_BASE, SDK_BUNDLE_PATH } from '@taleart/contract';
 import { isShippedPlaceholderSecretKey, parseSecretKey, SECRET_KEY_ENV, SimpleWebAuthnVerifier } from '@taleart/server-access';
@@ -20,6 +20,7 @@ import { createPool, databasePoolMax, migrate } from './db';
 import { configureTestElementTypes } from './element-types-config';
 import { ADDRESS_BACKSTOP_FACTOR, deliveryRateLimitFromEnv, trustProxyFromEnv } from './http/rate-limit';
 import { MCP_ENV, mcpEnabledFromEnv } from './http/mcp.router';
+import { type EnvContract, validateEnv } from './env-contract';
 
 /** How long a request may take to arrive whole (server.requestTimeout); above every upload deadline. */
 const REQUEST_TIMEOUT_MS = 300_000;
@@ -37,6 +38,13 @@ function log(level: 'info' | 'warn' | 'error', msg: string, err?: unknown): void
 async function start(): Promise<void> {
   // Emoji elements are checked with the RegExp v flag (Node.js 22 or later); without it the API does not start.
   assertEmojiCheckSupported();
+  // The environment is checked against the contract the build copied next to main.js (AD-19), before
+  // anything reads it: a bad value of a known variable stops the API, an unknown TALEART_ name warns.
+  const contract = JSON.parse(readFileSync(join(__dirname, 'env-contract.json'), 'utf8')) as EnvContract;
+  const report = validateEnv(process.env, contract);
+  if (report.errors.length > 0) throw new Error(`Invalid environment (contract ${contract.contractVersion}):\n${report.errors.join('\n')}`);
+  for (const warning of report.warnings) log('warn', warning);
+  log('info', `env contract validated (version ${contract.contractVersion})`);
   // Read before anything starts, so a bad value stops the API with a clear error.
   // The Delivery API's limit per visitor (or per address without a visitor id) and per process:
   // DELIVERY_RATE_LIMIT_BURST (a whole number; 0 turns it off) and DELIVERY_RATE_LIMIT_PER_SECOND.
