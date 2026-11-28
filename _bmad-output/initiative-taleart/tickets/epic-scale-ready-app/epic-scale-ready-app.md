@@ -91,4 +91,4 @@ Shows it was met: the harness writes a result that validates against a versioned
 - Decision (2026-11-28): R27 to R36 extend the numbering after R26.
 - Open question: which S3-compatible store backs the contract suite (MinIO community edition is reported archived); settled in story 6.
 - Open question: whether RDS offers PostgreSQL 18, which the parent adopted; the app must run on 16 and 18 meanwhile; settled in epic-aws-blueprint story 3.
-- Assumption: the Dockerfile Node pin (24.10.0) is bumped to the current 24.x in story 1.
+- Decision (2026-11-28): the Dockerfile and workflow Node pin (24.10.0) is bumped to the current 24.x in story 16, ahead of the rest.
