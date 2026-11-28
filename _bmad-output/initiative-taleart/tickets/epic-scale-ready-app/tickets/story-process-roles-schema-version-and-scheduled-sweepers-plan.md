@@ -3,7 +3,7 @@ title: 'Process roles, schema version and scheduled sweepers'
 type: 'feature'
 ticket: '5'
 created: '2026-11-28'
-status: 'built'
+status: done
 baseline_revision: 'b94c86567e32425702b1d27fea0eb8609d532f3c'
 route: 'full'
 route_source: 'auto'
