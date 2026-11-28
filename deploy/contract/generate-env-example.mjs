@@ -17,6 +17,8 @@ export function envExample(contract) {
     if (!variable.scope.some((scope) => scope === 'api' || scope === 'test')) continue;
     lines.push('');
     for (const line of variable.description.split('\n')) lines.push(`# ${line}`);
+    const image = variable.defaults?.image;
+    if (image !== undefined && image !== (variable.defaults?.code ?? '')) lines.push(`# Docker image default: ${image}`);
     lines.push(`${variable.name}=${variable.defaults?.code ?? ''}`);
   }
   return lines.join('\n') + '\n';

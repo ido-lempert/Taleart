@@ -15,6 +15,7 @@
       "inputs": [
         "production",
         "^production",
+        "{workspaceRoot}/deploy/contract/env-contract.json",
         {
           "externalDependencies": [
             "webpack-cli"

@@ -1,6 +1,6 @@
 {
   "contractVersion": "1.0.0",
-  "description": "Every environment variable the TaleArt API, dashboard server and Compose files use (spine AD-19). Scopes: api, dashboard, entrypoint, compose, test, client.",
+  "description": "Every environment variable the TaleArt API, dashboard server and Compose files use (spine AD-19). Scopes: api, dashboard, entrypoint, compose, test, client. A variable with composePass false is set inside the container (image ENV or entrypoint), never passed from the host shell by Compose.",
   "prefixes": [
     "TALEART_",
     "TALE_"
@@ -42,16 +42,16 @@
         "api",
         "dashboard"
       ],
-      "min": 1,
+      "min": 0,
       "max": 65535,
       "defaults": {
         "code": "3333",
-        "image": "3333",
-        "compose": "3333"
+        "image": "3333"
       },
       "secret": false,
       "derived": false,
-      "description": "Port the API listens on (the dashboard server listens on 4000 by default)."
+      "description": "Port the API listens on (the dashboard server listens on 4000 by default).",
+      "composePass": false
     },
     {
       "name": "PUBLIC_API_URL",
@@ -61,11 +61,11 @@
       ],
       "derived": true,
       "defaults": {
-        "code": "http://localhost:3333",
-        "compose": ""
+        "code": "http://localhost:3333"
       },
       "secret": false,
-      "description": "The API's public origin (scheme, host and port). The Delivery API builds absolute public\nmedia URLs from it, such as http://localhost:3333/media/tales/<uuid>.png."
+      "description": "The API's public origin (scheme, host and port). The Delivery API builds absolute public\nmedia URLs from it, such as http://localhost:3333/media/tales/<uuid>.png.",
+      "composePass": false
     },
     {
       "name": "MEDIA_DIR",
@@ -75,12 +75,12 @@
       ],
       "defaults": {
         "code": ".data/media",
-        "image": "/data/media",
-        "compose": "/data/media"
+        "image": "/data/media"
       },
       "secret": false,
       "derived": false,
-      "description": "Folder for uploaded media, relative to where the API starts (the repo root under nx serve)."
+      "description": "Folder for uploaded media, relative to where the API starts (the repo root under nx serve).",
+      "composePass": false
     },
     {
       "name": "SDK_BUILDS_DIR",
@@ -90,12 +90,12 @@
       ],
       "defaults": {
         "code": ".data/sdk-builds",
-        "image": "/data/sdk-builds",
-        "compose": "/data/sdk-builds"
+        "image": "/data/sdk-builds"
       },
       "secret": false,
       "derived": false,
-      "description": "Folder where the API keeps the Web SDK builds it served, so pages that pin /sdk/v1/taleart.<hash>.js\nwith Subresource Integrity keep working after the next SDK builds; relative to where the API starts\n(unset or empty: this default). It must persist across deploys (a volume, in a container), stay\noutside dist (a rebuild replaces dist), and be shared by every API process serving the same URLs, on\nhosts with synchronised clocks. In production the API warns at start when it holds no build.\n`off` (or false, none, no, 0, in any case) keeps only the current build."
+      "description": "Folder where the API keeps the Web SDK builds it served, so pages that pin /sdk/v1/taleart.<hash>.js\nwith Subresource Integrity keep working after the next SDK builds; relative to where the API starts\n(unset or empty: this default). It must persist across deploys (a volume, in a container), stay\noutside dist (a rebuild replaces dist), and be shared by every API process serving the same URLs, on\nhosts with synchronised clocks. In production the API warns at start when it holds no build.\n`off` (or false, none, no, 0, in any case) keeps only the current build.",
+      "composePass": false
     },
     {
       "name": "SDK_BUILDS_KEPT",
@@ -185,11 +185,11 @@
       ],
       "derived": true,
       "defaults": {
-        "code": "localhost",
-        "compose": ""
+        "code": "localhost"
       },
       "secret": false,
-      "description": "Passkey relying party ID: the dashboard's domain, without scheme or port."
+      "description": "Passkey relying party ID: the dashboard's domain, without scheme or port.",
+      "composePass": false
     },
     {
       "name": "RP_ORIGIN",
@@ -199,11 +199,11 @@
       ],
       "derived": true,
       "defaults": {
-        "code": "http://localhost:4200",
-        "compose": ""
+        "code": "http://localhost:4200"
       },
       "secret": false,
-      "description": "The dashboard's exact origin (scheme, host and port). Passkeys only verify from this origin;\nan https origin also makes the session cookie Secure. Invitation links point here too."
+      "description": "The dashboard's exact origin (scheme, host and port). Passkeys only verify from this origin;\nan https origin also makes the session cookie Secure. Invitation links point here too.",
+      "composePass": false
     },
     {
       "name": "TALEART_SECRET_KEY",
@@ -325,12 +325,12 @@
         "api"
       ],
       "defaults": {
-        "image": "production",
-        "compose": "production"
+        "image": "production"
       },
       "secret": false,
       "derived": false,
-      "description": "Node environment. `development` or `test` allow TALE_TEST_ELEMENT_TYPES=on; production deployments set\n`production` (or leave it unset)."
+      "description": "Node environment. `development` or `test` allow TALE_TEST_ELEMENT_TYPES=on; production deployments set\n`production` (or leave it unset).",
+      "composePass": false
     },
     {
       "name": "TALE_TEST_ELEMENT_TYPES",
@@ -345,7 +345,7 @@
       },
       "secret": false,
       "derived": false,
-      "description": "Tests and development only: `on` accepts the element-type registry's test-only types in tale documents.\nWith any NODE_ENV but `development` or `test`, `on` stops the API at start."
+      "description": "Tests and development only (epic Tale Studio R8): `on` accepts the element-type registry's test-only\ntypes (`testOnly` in libs/contract/tale-document/element-types/registry.json) in tale documents. With\nany NODE_ENV but `development` or `test`, `on` stops the API at start. The dashboard offers them only in\na development build with localStorage `taleart.testElementTypes` set to `on`."
     },
     {
       "name": "TEST_DATABASE_URL",
@@ -369,7 +369,8 @@
       ],
       "secret": false,
       "derived": false,
-      "description": "The exact address people open the dashboard at, no trailing slash. The passkey domain (RP_ID), the passkey origin\n(RP_ORIGIN), the media and SDK public URL (PUBLIC_API_URL) and the dashboard host are derived from it."
+      "description": "The exact address people open the dashboard at, no trailing slash. The passkey domain (RP_ID), the passkey origin\n(RP_ORIGIN), the media and SDK public URL (PUBLIC_API_URL) and the dashboard host are derived from it.",
+      "composePass": true
     },
     {
       "name": "NG_ALLOWED_HOSTS",
@@ -380,6 +381,16 @@
       "derived": true,
       "secret": false,
       "description": "The host names the dashboard answers for; the dashboard entrypoint takes it from TALEART_URL unless set."
+    },
+    {
+      "name": "pm_id",
+      "type": "string",
+      "scope": [
+        "dashboard"
+      ],
+      "secret": false,
+      "derived": false,
+      "description": "Set by PM2 when it runs the dashboard server: the server then starts without being the main module."
     },
     {
       "name": "POSTGRES_PASSWORD",

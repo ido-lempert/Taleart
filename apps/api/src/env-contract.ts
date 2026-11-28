@@ -13,6 +13,8 @@ export interface EnvVariable {
   description: string;
   min?: number;
   max?: number;
+  /** False: set inside the container (image ENV or entrypoint), so Compose must not pass it from the host shell. */
+  composePass?: boolean;
   /** With `min`: the value must be above it, not at it. */
   minExclusive?: boolean;
   values?: string[];
@@ -64,7 +66,8 @@ function checkValue(variable: EnvVariable, value: string): string | null {
       const text = value.trim();
       const n = Number(text);
       const whole = variable.type === 'int';
-      if (text === '' || !Number.isFinite(n) || (whole && !/^-?\d+$/.test(text))) {
+      // As the code reads them: Number(), so 20.0, 1e1, 0x14 and +5 are whole numbers.
+      if (text === '' || !Number.isFinite(n) || (whole && !Number.isInteger(n))) {
         return `${variable.name} must be ${whole ? 'a whole number' : 'a number'}${got}`;
       }
       if (variable.min !== undefined && (variable.minExclusive ? n <= variable.min : n < variable.min)) {
@@ -85,14 +88,14 @@ function checkValue(variable: EnvVariable, value: string): string | null {
 }
 
 /**
- * Checks an environment against the contract. An empty value counts as unset (Compose passes empty
+ * Checks an environment against the contract. An empty or whitespace-only value counts as unset (Compose passes empty
  * strings). A bad value of a known variable is an error naming the variable and the rule; an unknown
  * name with a declared prefix is a warning; any other name is ignored. A secret's value is never in a
  * message. Pure: it reads nothing but its arguments.
  */
 export function validateEnv(env: Env, contract: EnvContract): EnvReport {
   const set: Env = {};
-  for (const [name, value] of Object.entries(env)) if (value !== undefined && value !== '') set[name] = value;
+  for (const [name, value] of Object.entries(env)) if (value !== undefined && value.trim() !== '') set[name] = value;
   const known = new Map(contract.variables.map((variable) => [variable.name, variable]));
   const errors: string[] = [];
   const warnings: string[] = [];

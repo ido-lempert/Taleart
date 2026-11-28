@@ -46,6 +46,17 @@ describe('validateEnv', () => {
     expect(validateEnv({ PROJECT_MEDIA_MAX_FILES: '0' }, contract).errors[0]).toContain('PROJECT_MEDIA_MAX_FILES');
   });
 
+  it('accepts every whole-number form the code reads with Number(), and PORT 0', () => {
+    for (const value of ['20.0', '1e1', '0x14', '+5', ' 7 ']) expect(validateEnv({ DATABASE_POOL_MAX: value }, contract).errors, value).toEqual([]);
+    expect(validateEnv({ PORT: '0' }, contract).errors).toEqual([]);
+    expect(validateEnv({ DATABASE_POOL_MAX: '1.5' }, contract).errors).toHaveLength(1);
+    expect(validateEnv({ DATABASE_POOL_MAX: '0' }, contract).errors).toHaveLength(1);
+  });
+
+  it('treats a whitespace-only value as unset', () => {
+    expect(validateEnv({ DATABASE_POOL_MAX: '  ', PORT: '\t', TALEART_MCP: ' ', TRUST_PROXY: ' ' }, contract)).toEqual({ errors: [], warnings: [] });
+  });
+
   it('warns once about an unknown name with a declared prefix, and ignores other names', () => {
     const report = validateEnv({ TALEART_TYPO: '1', PATH: '/bin', HOME: '/root', TALEART_TOKEN: 'x' }, contract);
     expect(report.errors).toEqual([]);
@@ -90,30 +101,47 @@ function sourceFiles(dir: string): string[] {
   for (const entry of readdirSync(dir)) {
     const path = join(dir, entry);
     if (statSync(path).isDirectory()) out.push(...sourceFiles(path));
-    else if (/\.ts$/.test(entry) && !/\.(spec|test)\.ts$/.test(entry)) out.push(path);
+    else if (/\.(ts|mjs)$/.test(entry) && !/\.(spec|test)\.(ts|mjs)$/.test(entry)) out.push(path);
   }
   return out;
 }
 
 describe('the code reads exactly the contract', () => {
-  const files = [...sourceFiles(join(ROOT, 'apps/api/src')), ...sourceFiles(join(ROOT, 'libs/server')), join(ROOT, 'apps/dashboard/src/server.ts')];
+  const files = [
+    ...sourceFiles(join(ROOT, 'apps/api/src')),
+    ...sourceFiles(join(ROOT, 'libs/server')),
+    ...sourceFiles(join(ROOT, 'apps/dashboard/src')),
+    ...sourceFiles(join(ROOT, 'apps/api/scripts')),
+  ];
+  const NAME = '([A-Za-z_][A-Za-z0-9_]*)';
   const patterns = [
-    /\benv\[\s*'([A-Z][A-Z0-9_]*)'\s*\]/g,
-    /\bprocess\.env\.([A-Z][A-Z0-9_]*)/g,
+    new RegExp(`\\benv\\[\\s*['"\`]${NAME}['"\`]\\s*\\]`, 'g'),
+    new RegExp(`\\bprocess\\.env\\.${NAME}`, 'g'),
+    /\benv\.([A-Z][A-Z0-9_]*)\b/g,
     /_ENV\s*=\s*'([A-Z][A-Z0-9_]*)'/g,
     /\bread\('([A-Z][A-Z0-9_]*)'/g,
     /\bpositive\('([A-Z][A-Z0-9_]*)'/g,
   ];
+  const DESTRUCTURED = /\{([^}]*)\}\s*=\s*(?:process\.)?env\b/g;
+  const destructured = (text: string): string[] =>
+    [...text.matchAll(DESTRUCTURED)].flatMap((m) => m[1].split(',').map((part) => /^\s*([A-Za-z_][A-Za-z0-9_]*)/.exec(part)?.[1] ?? ''));
   const found = new Map<string, string>();
   for (const file of files) {
     const text = readFileSync(file, 'utf8');
-    for (const pattern of patterns) for (const m of text.matchAll(pattern)) if (!found.has(m[1])) found.set(m[1], file.replace(ROOT + '/', ''));
+    const rel = file.replace(ROOT + '/', '');
+    for (const pattern of patterns) for (const m of text.matchAll(pattern)) if (!found.has(m[1])) found.set(m[1], rel);
+    for (const name of destructured(text)) if (name && !found.has(name)) found.set(name, rel);
   }
 
-  it('finds the variables it should (the scan is not empty)', () => {
-    expect(found.has('DATABASE_URL')).toBe(true);
-    expect(found.has('TALEART_SECRET_KEY')).toBe(true);
-    expect(found.has('DELIVERY_RATE_LIMIT_BURST')).toBe(true);
+  it('finds the variables it should, in every shape the code reads them', () => {
+    for (const name of ['DATABASE_URL', 'TALEART_SECRET_KEY', 'DELIVERY_RATE_LIMIT_BURST', 'pm_id']) expect(found.has(name), name).toBe(true);
+  });
+
+  it('sees env["X"], env[`X`], env.X and destructuring', () => {
+    const sample = 'env["A_B"]; env[`C_D`]; env.E_F; const { G_H, I_J: x, K_L = 1 } = process.env;';
+    const hits = new Set<string>(destructured(sample));
+    for (const pattern of patterns) for (const m of sample.matchAll(pattern)) hits.add(m[1]);
+    expect([...hits].sort()).toEqual(['A_B', 'C_D', 'E_F', 'G_H', 'I_J', 'K_L']);
   });
 
   it('has a contract entry for every name the source reads', () => {
@@ -132,12 +160,14 @@ describe('Compose and the contract', () => {
   const files = ['docker-compose.yml', 'deploy/docker-compose.external-proxy.yml'];
   const compose = parse(read('docker-compose.yml')) as { services: Record<string, Service> };
 
-  it('passes every api-scope variable to the api service and nothing the contract lacks', () => {
-    const passed = Object.keys(compose.services['api'].environment ?? {});
-    const wanted = contract.variables.filter((v) => v.scope.includes('api')).map((v) => v.name);
-    expect(wanted.filter((n) => !passed.includes(n)), 'in the contract, missing in docker-compose.yml').toEqual([]);
-    const extra = passed.filter((n) => !names.has(n) || !contract.variables.find((v) => v.name === n)?.scope.some((s) => s === 'api' || s === 'entrypoint'));
-    expect(extra, 'in docker-compose.yml, not an api variable of the contract').toEqual([]);
+  it('passes exactly the pass-through api variables to the api service', () => {
+    const passed = Object.keys(compose.services['api'].environment ?? {}).sort();
+    // composePass false: set by the image or its entrypoint, so a host shell must not reach it.
+    const wanted = contract.variables
+      .filter((v) => (v.scope.includes('api') && v.composePass !== false) || v.composePass === true)
+      .map((v) => v.name)
+      .sort();
+    expect(passed).toEqual(wanted);
   });
 
   it('knows every other variable the compose files name', () => {
@@ -152,7 +182,7 @@ describe('Compose and the contract', () => {
   it('keeps the contract compose default as the empty-safe default', () => {
     const text = read('docker-compose.yml');
     for (const v of contract.variables) {
-      if (v.defaults?.compose === undefined || !v.scope.includes('api')) continue;
+      if (v.defaults?.compose === undefined || !v.scope.includes('api') || v.composePass === false) continue;
       expect(text, `${v.name} compose default`).toContain('${' + v.name + ':-' + v.defaults.compose + '}');
     }
   });

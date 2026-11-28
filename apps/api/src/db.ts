@@ -28,7 +28,7 @@ export const DATABASE_CONNECTIONS_FOR_REQUESTS = 6;
 
 export function createPool(connectionString?: string, max = databasePoolMax()): Pool {
   const pool = new Pool({
-    connectionString: connectionString ?? process.env['DATABASE_URL'] ?? defaultDatabaseUrl,
+    connectionString: connectionString || process.env['DATABASE_URL'] || defaultDatabaseUrl,
     max,
   });
   // An idle client whose connection the database ends (a restart, a terminated backend) makes the
