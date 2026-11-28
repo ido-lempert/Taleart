@@ -3,7 +3,7 @@ title: 'Cache validators and streamed media'
 type: 'feature'
 ticket: '3'
 created: '2026-11-28'
-status: built
+status: done
 baseline_revision: 'c250a71af5ac702af3d77f24b0aa4bd4396a3c4b'
 route: 'full'
 route_source: 'auto'

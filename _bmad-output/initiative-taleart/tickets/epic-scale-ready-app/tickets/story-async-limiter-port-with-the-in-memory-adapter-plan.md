@@ -3,7 +3,7 @@ title: 'Async limiter port with the in-memory adapter'
 type: 'feature'
 ticket: '8'
 created: '2026-11-28'
-status: built
+status: done
 baseline_revision: 'f078b562811dfd37a930432c78e819ec02224cc9'
 route: 'full'
 route_source: 'auto'
