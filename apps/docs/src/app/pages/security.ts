@@ -112,7 +112,7 @@ header X-Content-Type-Options nosniff</code></pre>
     <h2 id="rate-limits">Rate limits and guessing</h2>
     <ul>
       <li>
-        Password sign-in allows 10 failed attempts per client address in a one-minute window. Each username gets
+        Password sign-in, the second-step code, starting and confirming two-factor enrolment and turning two-factor off share one allowance of 10 failed attempts per client address in a one-minute window (any error from the attempt counts, including a username wait). Provider sign-in allows 20 flow starts and refused callbacks per address per minute (every start counts). Each username gets
         5 wrong guesses, then waits 30 seconds, doubling after each further failure up to 15 minutes. The wait is
         forgotten after an hour without a new failure.
       </li>
@@ -122,8 +122,7 @@ header X-Content-Type-Options nosniff</code></pre>
         proxy.
       </li>
       <li>
-        The API does not limit the volume of public media and SDK requests. Add a request limit at your proxy if the
-        install is public.
+        Public media and the SDK bundle allow each client address a burst of 300 requests, refilled at 20 per second, per API process. A limit at your proxy or CDN is still advisable if the install is public.
       </li>
     </ul>
 

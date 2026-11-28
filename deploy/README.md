@@ -113,7 +113,7 @@ The docs site lists the same variables in a table generated from `deploy/contrac
 | `TALEART_VERSION` | no | `local` | Tag of the images. `local` builds them here; `latest` or a version (`0.1.0`) pulls `lempert/taleart-api` and `lempert/taleart-dashboard` from Docker Hub (run `docker compose pull` first). |
 | `TRUST_PROXY` | no | `1` | Proxies in front of the API (hop count or addresses); used for per-address rate limits. |
 | `DELIVERY_RATE_LIMIT_BURST`, `DELIVERY_RATE_LIMIT_PER_SECOND` | no | built-in | Delivery API limit per visitor; burst `0` turns it off. |
-| `DATABASE_POOL_MAX` | no | `20` | Database connections the API holds. Instances x this value must stay at or under the database's `max_connections`, less the connections kept for admin tools and the migration run (about 5 to 10). |
+| `DATABASE_POOL_MAX` | no | `20` | Database connections the API holds. Instances x this value must stay at or under the database's `max_connections`, less the connections kept for admin tools and monitoring (the start-up migration uses a connection of the same pool). |
 | `DATABASE_SSL_CA` | no | empty | A custom root certificate for the database's TLS: a PEM file path in the container, or the PEM text. TLS itself is set with `sslmode` in `DATABASE_URL`. A bad value stops the API at start. |
 | `TALEART_METRICS` | no | `off` | `on` serves Prometheus metrics at `/metrics` for the bearer token in `TALEART_METRICS_TOKEN`; `off` leaves it a 404. `on` without a token stops the API at start. |
 | `TALEART_METRICS_TOKEN` | with metrics on | empty | The bearer token a scrape of `/metrics` sends. Use a long random value. |

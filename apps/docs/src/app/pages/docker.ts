@@ -309,7 +309,7 @@ import { ENV_CONTRACT_VERSION, ENV_TABLE_ROWS } from './env-table.generated';
     <p>
       <code>DATABASE_POOL_MAX</code> is the connections one API instance holds. Keep the sum within the database:
       instances × <code>DATABASE_POOL_MAX</code> ≤ the database's <code>max_connections</code>, less the connections kept for admin tools and
-      for the migration run (about 5 to 10). With the default of 20, three instances hold up to 60.
+      monitoring (the start-up migration uses a connection of the same pool). With the default of 20, three instances hold up to 60.
     </p>
 
     <h2 id="stopping-and-resetting">Stopping and resetting</h2>

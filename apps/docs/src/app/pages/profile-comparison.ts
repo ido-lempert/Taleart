@@ -69,7 +69,7 @@ const PROFILES = [
     <ul>
       <li><strong>Capacity</strong> is requests per second the profile served while the 95th percentile of the response time stayed within the delivery target. It comes from one fixed benchmark scenario, identified by its run id.</li>
       <li><strong>Users</strong> in capacity statements means monthly active viewers. Editors are counted separately.</li>
-      <li><strong>Prices</strong> are taken from the AWS Price List API for one region and one date. The Free Tier allowance is not in that API, so each price links the AWS Free Tier page and the date it was read.</li>
+      <li><strong>Prices</strong> are taken from the AWS Price List API for one region and one date. For the Free Tier allowance, check the Free Tier page rather than a price API: each price links the AWS Free Tier page and the date it was read.</li>
     </ul>
 
     @for (facts of published; track facts.profile) {
@@ -124,8 +124,8 @@ const PROFILES = [
 
     <h2 id="free-tier">The Free Tier</h2>
     <p>
-      The AWS Free Tier is a credit-based plan with an end date and an account-age condition, so it is not a number this
-      page can state for you. Verify it on the <a href="https://aws.amazon.com/free/faqs/" rel="noopener">AWS Free Tier FAQ</a>
+      Newer AWS accounts may be on a credit-based Free Tier plan, so check the current terms at the link below: this
+      page does not state an allowance for you. Verify it on the <a href="https://aws.amazon.com/free/faqs/" rel="noopener">AWS Free Tier FAQ</a>
       on the day you apply.
     </p>
   `,

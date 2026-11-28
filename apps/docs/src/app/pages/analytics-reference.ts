@@ -303,13 +303,13 @@ export const ANALYTICS_REACH_NOTE = 'Reach is distinct per row: the Reach of a t
       <li>
         <strong>Loss on a hard kill.</strong> A buffered <code>202</code> is sent before the events are stored. If the process
         is killed without warning (<code>SIGKILL</code>, out of memory, power loss), the events not yet written are lost: at
-        most <code>EVENT_BUFFER_MAX</code> (default 10000), each no older than the flush interval plus one write. A normal
+        most <code>EVENT_BUFFER_MAX</code> (default 10000), each no older than the flush interval plus one write, while the database is answering. A write that fails is kept for three tries and then dropped, and if the database is down at shutdown the rest is lost after three tries (the API logs how many). A normal
         stop (<code>SIGTERM</code>, a deploy) writes them first.
       </li>
       <li>
         <strong>Back-pressure.</strong> The API never holds more than <code>EVENT_BUFFER_MAX</code> events. A request that
         would pass it stores nothing and answers <code>503</code> with a <code>Retry-After</code> header (the flush interval,
-        in whole seconds); the Web SDK sends the batch again.
+        in whole seconds); the Web SDK tries once more at its next send, then drops the events silently; it does not wait for <code>Retry-After</code>, and a send made as the page closes is never retried. Other clients should honour <code>Retry-After</code>.
       </li>
       <li>A write that fails is tried again twice; after the third failure its events are dropped and the API logs it.</li>
     </ul>

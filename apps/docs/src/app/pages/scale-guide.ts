@@ -44,7 +44,7 @@ import { RouterLink } from '@angular/router';
     <div class="table-wrap" tabindex="0" role="region" aria-label="The two profiles">
       <table>
         <thead>
-          <tr><th>Profile</th><th>What it runs</th><th>Use it for</th></tr>
+          <tr><th>Profile</th><th>Designed to run</th><th>Use it for</th></tr>
         </thead>
         <tbody>
           <tr><th scope="row"><code>trial</code></th><td>One virtual machine running the unchanged Compose file, with media in S3. No load balancer, no NAT gateway.</td><td>Trying the AWS setup, a small team, a proof of concept.</td></tr>
@@ -81,7 +81,7 @@ import { RouterLink } from '@angular/router';
     <h2 id="media-in-s3">Media in object storage</h2>
     <p>
       Public media addresses stay <code>/media/&lt;key&gt;</code> on your API, whichever store holds the file. The API checks
-      that the media is published, then streams it, so an unpublished file is never served and the bucket is never public.
+      that the media is published, then streams it, so an unpublished file is never served. TaleArt never needs the bucket to be public: keep Block Public Access on.
       The sign-in credentials for S3 come from the standard AWS chain (environment variables, a profile, or the role of the
       instance or task); TaleArt has no variable for them.
     </p>
@@ -109,8 +109,8 @@ import { RouterLink } from '@angular/router';
     <p>
       With <code>EVENT_SINK=buffered</code> the API answers before the events are stored. A normal stop writes them first. A
       hard kill (a crash, power loss) loses the events not yet written: at most <code>EVENT_BUFFER_MAX</code>, each no older than
-      <code>EVENT_FLUSH_INTERVAL_MS</code> plus one write. When the buffer is full the API answers 503 with a
-      <code>Retry-After</code> header and stores nothing, and the Web SDK sends the batch again.
+      <code>EVENT_FLUSH_INTERVAL_MS</code> plus one write, while the database is answering (a failing write is kept for three tries; at shutdown the rest is lost after three tries). When the buffer is full the API answers 503 with a
+      <code>Retry-After</code> header and stores nothing, and the Web SDK tries once more at its next send, then drops the events silently; it does not wait for <code>Retry-After</code>, and a send made as the page closes is never retried. Other clients should honour <code>Retry-After</code>.
     </p>
 
     <h2 id="process-roles">Process roles</h2>
@@ -139,7 +139,7 @@ import { RouterLink } from '@angular/router';
 
     <h2 id="free-tier">About the AWS Free Tier</h2>
     <p>
-      The AWS Free Tier is a credit-based plan, so whether a profile is covered depends on your account's age, its credits
+      Newer AWS accounts may be on a credit-based Free Tier plan, so whether a profile is covered depends on your account's age, its credits
       and their end date. Check the current terms on the
       <a href="https://aws.amazon.com/free/faqs/" rel="noopener">AWS Free Tier FAQ</a> on the day you apply. Treat the
       <code>scale</code> profile as needing a paid plan unless that page says it is covered. Every price on the comparison

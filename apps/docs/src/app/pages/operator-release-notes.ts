@@ -25,7 +25,7 @@ import { ENV_CONTRACT_VERSION } from './env-table.generated';
           <tr><th>Change</th><th>Do you need to act?</th></tr>
         </thead>
         <tbody>
-          <tr><th scope="row">Strict environment checks at start</th><td>Yes, if a variable holds a value the API did not accept before. Check the log of the first start.</td></tr>
+          <tr><th scope="row">Strict environment checks at start</th><td>Yes, if a variable holds a value the API used to ignore or replace. Check the log of the first start.</td></tr>
           <tr><th scope="row">Sign-in limits count failures</th><td>No for one instance. Read it if you run more than one.</td></tr>
           <tr><th scope="row">Cache windows</th><td>No. Both default to 0, which is the old behaviour.</td></tr>
           <tr><th scope="row">Buffered events</th><td>No. The default is the old, direct write.</td></tr>
@@ -38,10 +38,10 @@ import { ENV_CONTRACT_VERSION } from './env-table.generated';
     <p>
       The API checks its environment against the environment contract before it does anything else. A wrong value of a
       variable the contract names stops the start, and the message names the variable; the value of a secret is never
-      printed. A variable the contract does not know is only a warning in the log. An empty value counts as not set.
+      printed. A name that starts with <code>TALEART_</code> or <code>TALE_</code> and is not in the contract is logged as a warning (a likely typo) and ignored; other unknown names are ignored without a log line. An empty value counts as not set, but a value of only spaces in <code>DATABASE_URL</code> or <code>PORT</code> is used as given.
     </p>
     <ul>
-      <li>Every value the API accepted before still works.</li>
+      <li>A value the API used to ignore without a word (for example <code>DATABASE_POOL_MAX=0</code> or <code>abc</code>, <code>PROJECT_MEDIA_MAX_FILES</code> or <code>PROJECT_MEDIA_MAX_BYTES</code> at 0 or not a number, a cache window that is not a whole number) now stops the start. A value that was valid before still works.</li>
       <li><code>TALEART_SETUP_PASSWORD</code> and <code>TALEART_SEED_DEMO</code> accept exactly <code>true</code> and <code>false</code>. A value such as <code>TRUE</code> or <code>1</code> used to mean false without a word; now it stops the start. Correct it in <code>.env</code>.</li>
       <li>A successful check logs <em>env contract validated</em> with the contract version.</li>
     </ul>
@@ -53,7 +53,7 @@ import { ENV_CONTRACT_VERSION } from './env-table.generated';
     </p>
     <ul>
       <li>The counters stay in the memory of the API process, as before. Each API instance keeps its own, so with more than one instance an attacker's allowance is multiplied by the number of instances. A shared store (<code>LIMITER_STORE</code>) is planned and not available yet.</li>
-      <li>A success clears that key's earlier failures; it never adds to the counter.</li>
+      <li>A successful password sign-in clears that username's earlier failures. The per-address counters (API token, password, provider flows) are not cleared by a success: their failures stay until their one-minute window ends.</li>
       <li>The per-address limits keep their option names. They now allow a burst of failures per window, instead of refilling a token bucket.</li>
       <li>If the counter store cannot be read, the attempt is refused with a 503 rather than allowed.</li>
       <li>Invitation links and password reset tokens have no rate limit today, and this release adds none.</li>
@@ -68,7 +68,7 @@ import { ENV_CONTRACT_VERSION } from './env-table.generated';
       <li>Unpublished media can stay visible for up to the media window twice, plus the API's 30 s publication cache.</li>
       <li>A scheduled start or end, a pause, an unpublish or a revoked site key can show up to the delivery window late.</li>
       <li>A Delivery request with an external user ID is never cached.</li>
-      <li>Media answers a conditional request with 304 only after the publication check, so an unpublished file never gets a 304.</li>
+      <li>Media answers a conditional request with 304 only after the publication check, so, apart from the API's own 30 s publication cache, an unpublished file never gets a 304.</li>
     </ul>
 
     <h2 id="buffered-events">Buffered events</h2>
@@ -77,14 +77,14 @@ import { ENV_CONTRACT_VERSION } from './env-table.generated';
     </p>
     <ul>
       <li>A normal stop (SIGTERM) writes the waiting events first.</li>
-      <li>A hard kill loses the events not yet written: at most <code>EVENT_BUFFER_MAX</code>, each no older than <code>EVENT_FLUSH_INTERVAL_MS</code> plus one write.</li>
-      <li>A request that would pass <code>EVENT_BUFFER_MAX</code> is answered with 503 and <code>Retry-After</code>, and the Web SDK sends it again.</li>
+      <li>A hard kill loses the events not yet written: at most <code>EVENT_BUFFER_MAX</code>, each no older than <code>EVENT_FLUSH_INTERVAL_MS</code> plus one write, while the database is answering. A write that fails is kept for three tries and then dropped; if the database is down at shutdown, the events not written after three tries are lost and the API logs how many.</li>
+      <li>A request that would pass <code>EVENT_BUFFER_MAX</code> is answered with 503 and <code>Retry-After</code>, and the Web SDK tries once more at its next send, then drops the events silently; it does not wait for <code>Retry-After</code>, and a send made as the page closes is never retried. Other clients should honour <code>Retry-After</code>.</li>
       <li>The default, <code>direct</code>, is the old behaviour: events are stored before the answer.</li>
     </ul>
 
     <h2 id="object-storage">Media in S3</h2>
     <p>
-      <code>MEDIA_STORAGE=s3</code> keeps media in a private bucket. Public addresses do not change: the API checks
+      <code>MEDIA_STORAGE=s3</code> keeps media in an S3 bucket. TaleArt never needs the bucket to be public: keep Block Public Access on. Public addresses do not change: the API checks
       publication and streams the file. The default, <code>disk</code>, keeps today's folder. Media routes now stream
       files instead of reading each whole file into memory, on both stores.
     </p>
