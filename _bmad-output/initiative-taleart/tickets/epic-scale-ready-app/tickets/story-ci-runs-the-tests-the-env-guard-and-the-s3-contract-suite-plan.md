@@ -3,7 +3,7 @@ title: 'CI runs the tests, the env guard and the S3 contract suite'
 type: 'chore'
 ticket: '18'
 created: '2026-11-28'
-status: built
+status: done
 baseline_revision: 'fc30c22472b554f32ce4c0e6373cda252af01f7a'
 route: 'oneshot'
 route_source: 'auto'

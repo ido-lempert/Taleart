@@ -3,7 +3,7 @@ title: 'Two-instance end-to-end suite'
 type: 'feature'
 ticket: '14'
 created: '2026-11-28'
-status: built
+status: done
 baseline_revision: '2f26c1cc1a5698e27535dbd363015a92e523786f'
 route: 'full'
 route_source: 'auto'
