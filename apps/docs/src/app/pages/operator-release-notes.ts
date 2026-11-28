@@ -29,6 +29,7 @@ import { ENV_CONTRACT_VERSION } from './env-table.generated';
           <tr><th scope="row">Sign-in limits count failures</th><td>No for one instance. Read it if you run more than one.</td></tr>
           <tr><th scope="row">Cache windows</th><td>No. Both default to 0, which is the old behaviour.</td></tr>
           <tr><th scope="row">Buffered events</th><td>No. The default is the old, direct write.</td></tr>
+          <tr><th scope="row">Partitioned events table</th><td>No. It is off by default; read it before you turn on <code>EVENT_PARTITIONING</code>.</td></tr>
           <tr><th scope="row">Media in S3</th><td>No. The default is the disk.</td></tr>
           <tr><th scope="row">Process roles, schema version and sweepers</th><td>No. With nothing set the behaviour is the old one, plus a log line of what the sweepers would remove.</td></tr>
         </tbody>
@@ -84,6 +85,18 @@ import { ENV_CONTRACT_VERSION } from './env-table.generated';
       <li>A hard kill loses the events not yet written: at most <code>EVENT_BUFFER_MAX</code>, each no older than <code>EVENT_FLUSH_INTERVAL_MS</code> plus one write, while the database is answering. A write that fails is kept for three tries and then dropped; if the database is down at shutdown, the events not written after three tries are lost and the API logs how many.</li>
       <li>A request that would pass <code>EVENT_BUFFER_MAX</code> is answered with 503 and <code>Retry-After</code>, and the Web SDK tries once more at its next send, then drops the events silently; it does not wait for <code>Retry-After</code>, and a send made as the page closes is never retried. Other clients should honour <code>Retry-After</code>.</li>
       <li>The default, <code>direct</code>, is the old behaviour: events are stored before the answer.</li>
+    </ul>
+
+    <h2 id="partitioned-events">Partitioned events table</h2>
+    <p>
+      <code>EVENT_PARTITIONING=on</code> (environment contract 1.5.0) lets the jobs task move the analytics events to a table partitioned by month, while events keep arriving.
+      The default, <code>off</code>, changes nothing. The steps, the rollback SQL and the way to drop the old table are in the <a routerLink="/reference/analytics" fragment="partitioning">analytics reference</a>.
+    </p>
+    <ul>
+      <li>The move copies the events in batches and then swaps the table names in one short transaction (a lock of well under a second, given up after 5 seconds and retried). It needs about as much free disk as the events table uses. No event is deleted: the old table stays as <code>analytics_events_old</code> until you drop it.</li>
+      <li>With partitioning, retention drops whole months, so an event is kept at least 400 and at most about 431 days instead of exactly 400.</li>
+      <li>Once a day the detach of an expired month waits at most 3 seconds for a table lock, three tries; ingest can stall for that long, and never fails.</li>
+      <li>Only the jobs task needs the variable. A previous release still reads and writes the partitioned table.</li>
     </ul>
 
     <h2 id="object-storage">Media in S3</h2>

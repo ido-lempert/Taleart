@@ -131,7 +131,7 @@ export const ANALYTICS_REACH_NOTE = 'Reach is distinct per row: the Reach of a t
             </td>
             <td>
               The external user id, tags and user attributes; the IP address; the user agent; and anything else from the
-              page. Raw events are kept 400 days, then deleted.
+              page. Raw events are kept 400 days, then deleted (up to about 431 days on an install with a <a href="#partitioning">partitioned events table</a>).
             </td>
           </tr>
         </tbody>
@@ -314,9 +314,32 @@ export const ANALYTICS_REACH_NOTE = 'Reach is distinct per row: the Reach of a t
       <li>A write that fails is tried again twice; after the third failure its events are dropped and the API logs it.</li>
     </ul>
 
+    <h2 id="partitioning">Partitioned events table (opt-in)</h2>
+    <p>
+      A large install can keep the events in a table split by month, so that retention drops a whole month instead of deleting
+      millions of rows. It is off by default: with nothing set the table is the plain one and nothing here applies. Set
+      <code>EVENT_PARTITIONING=on</code> on the task that runs the background jobs (<code>TALEART_JOBS=on</code>).
+    </p>
+    <ul>
+      <li><strong>The move.</strong> The jobs task builds a new table <code>analytics_events_next</code>, copies the events in batches of 10,000 (at most 50 seconds each minute, logged as it goes), and while it copies, events keep arriving in the old table. The last step swaps the two names in one transaction that holds a table lock for well under a second (it gives up after 5 seconds and tries again at the next run). No event is deleted by the move, and a stopped or repeated run carries on without copying an event twice. The move needs about as much free disk as the table already uses, and takes as long as the copy rate allows: plan for several hours at a few hundred million rows.</li>
+      <li><strong>The old table.</strong> It stays as <code>analytics_events_old</code> until you drop it. TaleArt never drops it. When you are sure you need no rollback, free the space with <code>DROP TABLE analytics_events_old;</code>.</li>
+      <li><strong>Months.</strong> The partition of a month is chosen by the server's time of receipt, not the time the browser sent. The jobs task keeps the current month and the next three; an event for a month with no partition lands in a default partition (nothing fails) and the next run moves it into a month of its own, and logs a warning while it is not empty.</li>
+      <li><strong>Retention.</strong> With partitioning, retention drops a whole month once its last day is 400 days old. An event is therefore kept at least 400 days and at most about 431 days. A short wait for a table lock can stall ingest for up to 3 seconds once a day; it never fails an event.</li>
+      <li><strong>Switching it off.</strong> Setting <code>off</code> again before the swap pauses the move and keeps <code>analytics_events_next</code> (remove it with <code>DROP TABLE analytics_events_next;</code>). After the swap the table stays partitioned and the jobs task keeps looking after it; the variable only starts a move.</li>
+      <li><strong>Other releases.</strong> The table keeps its name and columns, so the previous release still writes it and its delete by event time still works.</li>
+    </ul>
+    <p>
+      To go back to a plain table, run this as the database owner. It copies the events received since the swap into the old table, then renames both tables back.
+      Replace <code>SWAP_TIME</code> with the time in the old table's comment (<code>SELECT obj_description('analytics_events_old'::regclass, 'pg_class');</code>); the 15 minutes in front of it are an overlap, and rows already present are skipped.
+    </p>
+    <pre tabindex="0" role="region" aria-label="Move back to a plain table"><code>{{ rollbackSql }}</code></pre>
+    <p>
+      Afterwards drop the partitioned table with <code>DROP TABLE analytics_events_partitioned;</code>, and set <code>EVENT_PARTITIONING=off</code> or the next run moves the table again.
+    </p>
+
     <h2 id="retention">Retention and limits</h2>
     <ul>
-      <li>Raw events are kept 400 days, then deleted by the retention job. The metrics are counted from them.</li>
+      <li>Raw events are kept 400 days, then deleted by the retention job. The metrics are counted from them. (On an install that turned on <a href="#partitioning">table partitioning</a> an event is kept at least 400 and at most about 431 days.)</li>
       <li>The Web SDK sends events. The Android and iOS SDKs do not send analytics events yet, so their visitors are not counted.</li>
       <li>There is no per-group endpoint for analytics yet: the rows of <code>GET /zones/&#123;zoneId&#125;/analytics</code> are the group figures.</li>
     </ul>
@@ -328,6 +351,26 @@ export class AnalyticsReferencePage {
   protected readonly reachNote = ANALYTICS_REACH_NOTE;
   protected readonly optOutSample = `Taleart.init({ analytics: false });`;
   protected readonly optOutElementSample = `<taleart-view zone-key="YOUR_ZONE_KEY" analytics="off"></taleart-view>`;
+  protected readonly rollbackSql = `BEGIN;
+SET LOCAL lock_timeout = '10s';
+LOCK TABLE analytics_events IN ACCESS EXCLUSIVE MODE;
+INSERT INTO analytics_events_old (id, project_id, zone_id, group_id, tale_id, type, visitor_hash, at, received_at)
+  SELECT id, project_id, zone_id, group_id, tale_id, type, visitor_hash, at, received_at
+  FROM analytics_events WHERE received_at >= timestamptz 'SWAP_TIME' - interval '15 minutes'
+  ON CONFLICT (id) DO NOTHING;
+ALTER TABLE analytics_events RENAME TO analytics_events_partitioned;
+ALTER TABLE analytics_events_partitioned RENAME CONSTRAINT analytics_events_pkey TO analytics_events_partitioned_pkey;
+ALTER INDEX analytics_events_zone_at_idx RENAME TO analytics_events_zone_at_idx_partitioned;
+ALTER INDEX analytics_events_at_idx RENAME TO analytics_events_at_idx_partitioned;
+ALTER INDEX analytics_events_zone_type_visitor_idx RENAME TO analytics_events_zone_type_visitor_idx_partitioned;
+ALTER INDEX analytics_events_received_at_idx RENAME TO analytics_events_received_at_idx_partitioned;
+ALTER TABLE analytics_events_old RENAME TO analytics_events;
+ALTER TABLE analytics_events RENAME CONSTRAINT analytics_events_pkey_old TO analytics_events_pkey;
+ALTER INDEX analytics_events_zone_at_idx_old RENAME TO analytics_events_zone_at_idx;
+ALTER INDEX analytics_events_at_idx_old RENAME TO analytics_events_at_idx;
+ALTER INDEX analytics_events_zone_type_visitor_idx_old RENAME TO analytics_events_zone_type_visitor_idx;
+ALTER SEQUENCE analytics_events_id_seq OWNED BY analytics_events.id;
+COMMIT;`;
   protected readonly zone = THEME_ZONE;
   protected readonly optOutAttributes = { analytics: 'off' };
   protected readonly deliverySample = `POST /delivery/v1/events

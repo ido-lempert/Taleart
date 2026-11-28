@@ -75,7 +75,7 @@ Clients never import `libs/server`. Modules never import `apps/*`.
 - **Binds:** R10, R11, FR-006, FR-007
 - **Prevents:** a migration per frame type, and web and native renderers disagreeing on settings.
 - **Rule:** A frame row stores `type` (a registry key) and `settings` (JSONB). Each type has a JSON Schema in `libs/contract`, and the API validates `settings` against it on write. A new type is a registry entry, a schema and a renderer, with no migration. Clients skip frame types they don't know instead of failing.
-- **Amended 2026-10-23 (D1):** a zone has at most one frame, called its **display** in the UI (AD-17); the frame row and its id stay, so events keep `frame_id` (AD-10).
+- **Amended 2026-10-23 (D1):** a zone has at most one frame, called its **display** in the UI (AD-17); the frame row and its id stay, and events carry no `frame_id` (corrected 2026-11-28: the events table has no such column, see AD-10).
 
 ### AD-6 — Status keys `[ADOPTED]`
 
@@ -111,7 +111,7 @@ Clients never import `libs/server`. Modules never import `apps/*`.
 
 - **Binds:** R7, FR-015, FR-023, FR-025, FR-030
 - **Prevents:** metrics that can't be keyed to frames or projects, and metering that needs a backfill.
-- **Rule:** SDKs post events to the Delivery API. Each event row records `project_id`, `zone_id`, `frame_id`, `tale_group_id` and `tale_id` where they apply, the event name, and client and server timestamps. Events are append-only, in a table owned by the analytics module. Metrics are computed from events only. Event names are defined in `libs/contract`.
+- **Rule:** SDKs post events to the Delivery API. Each event row (table `analytics_events`, owned by the analytics module) records `project_id`, `zone_id` and `group_id` (the tale group), `tale_id` only for `view` and `click` events, the event `type` (one of `impression`, `open`, `view`, `click`), `visitor_hash` (SHA-256 of the project id and the visitor id, so ids do not link across projects) and two timestamps: `at`, the client's time, and `received_at`, the server's (`now()` at insert). There is no `frame_id` column (a zone has one frame since AD-17) and the only foreign key is `project_id`. The row id is `id bigint`, from a sequence; on the plain table it is the key, on the month-partitioned table of AD-24 (scale deployment) the key is `(id, received_at)`. Events are append-only. Metrics are computed from events only. Event names are defined in `libs/contract`.
 
 ### AD-11 — Media storage port `[ADOPTED]`
 

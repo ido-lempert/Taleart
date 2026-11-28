@@ -51,7 +51,7 @@ async function start(): Promise<void> {
   applyRuntimeFlags(process.env);
   log(
     'info',
-    `Process roles: migrate ${roles.migrate}, jobs ${roles.jobs ? 'on' : 'off'}, sweep ${roles.sweep}${roles.sweep === 'off' ? '' : ` every ${roles.sweepIntervalHours} h`}`,
+    `Process roles: migrate ${roles.migrate}, jobs ${roles.jobs ? 'on' : 'off'}, sweep ${roles.sweep}${roles.sweep === 'off' ? '' : ` every ${roles.sweepIntervalHours} h`}, event partitioning ${roles.eventPartitioning}`,
   );
   // Read before anything starts, so a bad value stops the API with a clear error.
   // The Delivery API's limit per visitor (or per address without a visitor id) and per process:

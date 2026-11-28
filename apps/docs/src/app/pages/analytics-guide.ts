@@ -108,7 +108,7 @@ const OPT_OUT_ELEMENT_SAMPLE = `<!-- Off for this element only; any other value,
     <p>
       The Web SDK sends four events: an impression when a group is half on screen, an open, a view of a tale and a click
       on a tale's button. Events are sent in batches. The Delivery API accepts an event up to 7 days after it happened, and
-      the counts are kept for 400 days, so every period the tab offers is counted from stored events. The Android and iOS
+      the counts are kept for 400 days (up to about 431 on an install that partitions its events table), so every period the tab offers is counted from stored events. The Android and iOS
       SDKs do not send analytics events yet, so the tab counts the web only. The full rules, the endpoints and the stored fields are in the
       <a routerLink="/reference/analytics">Analytics reference</a>.
     </p>

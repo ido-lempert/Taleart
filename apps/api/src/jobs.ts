@@ -1,6 +1,6 @@
 import { ANALYTICS_RETENTION_DAYS } from '@taleart/contract';
 import { purgeExpiredLimiterCounters, withClient } from '@taleart/server-access';
-import { purgeAnalyticsEvents } from '@taleart/server-analytics';
+import { backfillStep, eventsLayout, maintainEventPartitions, retainAnalyticsEvents } from '@taleart/server-analytics';
 import type { MediaStorage } from '@taleart/server-storage';
 import { sweepUnusedFontFiles, sweepUnusedProjectMediaFiles, sweepUnusedTaleMediaFiles } from '@taleart/server-tales';
 import type { Pool } from 'pg';
@@ -92,6 +92,52 @@ export function scheduleJobs(
 const HOUR_MS = 60 * 60_000;
 const DAY_MS = 24 * HOUR_MS;
 
+/** The advisory lock the partition maintenance, the table move and the retention share: they never run together. */
+export const LAYOUT_LOCK = 'analytics-layout';
+
+/**
+ * Runs `body` under the layout lock. With `waitMs` it tries again every 2 s until then (the retention waits for the
+ * gaps between the move's time-boxed steps); without, a busy lock means `undefined` and nothing is logged.
+ */
+async function withLayoutLock(pool: Pool, body: () => Promise<string | void>, waitMs = 0): Promise<string | void> {
+  const deadline = Date.now() + waitMs;
+  for (;;) {
+    const outcome = await runLocked(pool, LAYOUT_LOCK, body);
+    if (outcome.ran) return outcome.result;
+    if (Date.now() >= deadline) return waitMs > 0 ? 'Skipped: the analytics table layout is being changed by another run; retried at the next run' : undefined;
+    await new Promise((done) => setTimeout(done, 2_000));
+  }
+}
+
+/**
+ * Job `analytics-partitions` (story 14.11). On a partitioned table it keeps the months ahead and brings
+ * strays out of the DEFAULT partition, once a day. With EVENT_PARTITIONING=on and a plain table it runs one
+ * time-boxed step of the move at each run (every minute while `on`, so a long copy goes on across runs; a run
+ * with nothing to do reads only the catalog). With `off` and a plain table it touches nothing.
+ */
+export function partitionsJob(pool: Pool, roles: Pick<ProcessRoles, 'eventPartitioning'>, log: Log = logLine): Job {
+  const on = roles.eventPartitioning === 'on';
+  let lastMaintenance = 0;
+  return {
+    name: 'analytics-partitions',
+    atStart: true,
+    intervalMs: on ? 60_000 : DAY_MS,
+    run: () =>
+      withLayoutLock(pool, async () => {
+        const layout = await eventsLayout(pool);
+        if (layout === 'plain') {
+          if (!on) return undefined;
+          const result = await backfillStep(pool, { log });
+          return result.message;
+        }
+        if (layout !== 'partitioned' || Date.now() - lastMaintenance < DAY_MS - 60_000) return undefined;
+        const { created, defaultRows } = await maintainEventPartitions(pool, { log });
+        lastMaintenance = Date.now();
+        return created.length > 0 || defaultRows > 0 ? `Analytics partitions: created ${created.length}, default partition holds ${defaultRows} row(s)` : undefined;
+      }),
+  };
+}
+
 /**
  * The background jobs of a process (AD-20): analytics retention daily, and the three orphan-file sweepers
  * every TALEART_SWEEP_INTERVAL_HOURS unless TALEART_SWEEP is `off`, and with LIMITER_STORE=postgres the hourly delete of ended limiter counters. In `dry-run` (the default) a sweeper only
@@ -109,11 +155,22 @@ export function backgroundJobs(
       name: 'analytics-retention',
       atStart: true,
       intervalMs: DAY_MS,
-      run: async () => {
-        const deleted = await purgeAnalyticsEvents(pool, ANALYTICS_RETENTION_DAYS);
-        return deleted > 0 ? `Deleted ${deleted} analytics event(s) older than ${ANALYTICS_RETENTION_DAYS} days` : undefined;
-      },
+      run: () =>
+        withLayoutLock(pool, async () => {
+          const outcome = await retainAnalyticsEvents(pool, ANALYTICS_RETENTION_DAYS);
+          if (outcome.partitions) {
+            const { dropped, skipped, defaultRowsDeleted } = outcome.partitions;
+            const parts = [
+              dropped.length > 0 ? `dropped ${dropped.length} partition(s) (${dropped.join(', ')})` : '',
+              defaultRowsDeleted > 0 ? `deleted ${defaultRowsDeleted} default-partition row(s)` : '',
+              skipped.length > 0 ? `could not detach ${skipped.join(', ')} (lock), retried tomorrow` : '',
+            ].filter(Boolean);
+            return parts.length > 0 ? `Analytics retention (partitioned, ${ANALYTICS_RETENTION_DAYS} days): ${parts.join('; ')}` : undefined;
+          }
+          return outcome.deleted > 0 ? `Deleted ${outcome.deleted} analytics event(s) older than ${ANALYTICS_RETENTION_DAYS} days` : undefined;
+        }, 3 * 60_000),
     },
+    partitionsJob(pool, roles),
   ];
   // With LIMITER_STORE=postgres, counters whose window has ended are deleted hourly (AD-21).
   if (options.limiterStore === 'postgres') {

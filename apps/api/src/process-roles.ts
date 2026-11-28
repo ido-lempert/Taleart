@@ -11,10 +11,14 @@ export const SWEEP_ENV = 'TALEART_SWEEP';
 /** `TALEART_SWEEP_INTERVAL_HOURS`: how often the sweepers run. */
 export const SWEEP_INTERVAL_ENV = 'TALEART_SWEEP_INTERVAL_HOURS';
 
+/** `EVENT_PARTITIONING` (story 14.11): `on` lets the jobs task move `analytics_events` to a month-partitioned table; `off` (default) changes nothing. */
+export const EVENT_PARTITIONING_ENV = 'EVENT_PARTITIONING';
+
 export const DEFAULT_SWEEP_INTERVAL_HOURS = 24;
 
 export type MigrateRole = 'auto' | 'only' | 'off';
 export type SweepMode = 'dry-run' | 'on' | 'off';
+export type EventPartitioning = 'on' | 'off';
 
 /** What this process is for: whether it migrates, runs its background jobs, and what its sweepers do. */
 export interface ProcessRoles {
@@ -22,6 +26,7 @@ export interface ProcessRoles {
   jobs: boolean;
   sweep: SweepMode;
   sweepIntervalHours: number;
+  eventPartitioning: EventPartitioning;
 }
 
 type Env = Record<string, string | undefined>;
@@ -49,7 +54,8 @@ export function processRolesFromEnv(env: Env = process.env): ProcessRoles {
       throw new Error(`${SWEEP_INTERVAL_ENV} must be a whole number of hours, at least 1, not "${rawHours}"`);
     }
   }
-  return { migrate, jobs, sweep, sweepIntervalHours };
+  const eventPartitioning = choice(env, EVENT_PARTITIONING_ENV, ['on', 'off'] as const, 'off');
+  return { migrate, jobs, sweep, sweepIntervalHours, eventPartitioning };
 }
 
 /**

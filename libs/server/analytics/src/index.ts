@@ -20,5 +20,24 @@ export {
   type EventSink,
 } from './lib/event-sink';
 export { zoneAnalytics, periodStart } from './lib/metrics';
-export { purgeAnalyticsEvents } from './lib/retention';
+export {
+  purgeAnalyticsEvents,
+  purgePartitionedAnalyticsEvents,
+  retainAnalyticsEvents,
+  type PartitionedRetentionResult,
+} from './lib/retention';
+export {
+  backfillStep,
+  ensureMonthPartitions,
+  eventsLayout,
+  monthOf,
+  maintainEventPartitions,
+  monthTotals,
+  type BackfillOptions,
+  type BackfillPoint,
+  type BackfillResult,
+  type BackfillState,
+  type EventsLayout,
+  type MonthTotals,
+} from './lib/partitioning';
 export { visitorHash } from './lib/visitor';

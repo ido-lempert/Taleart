@@ -70,7 +70,7 @@ import {
   loadFrameTypeRegistry,
   type FrameTypeRegistry,
 } from '@taleart/server-zones';
-import { BufferedEventSink, purgeAnalyticsEvents, visitorHash } from '@taleart/server-analytics';
+import { backfillStep, BufferedEventSink, eventsLayout, purgeAnalyticsEvents, visitorHash } from '@taleart/server-analytics';
 import type { Pool, PoolClient } from 'pg';
 import { parse as parseConnectionString } from 'pg-connection-string';
 import { createApp, type AppAuth, type ProjectMediaOptions, type UserListOptions } from './app';
@@ -345,6 +345,13 @@ describe('Management API v1: projects and zones', () => {
   beforeAll(async () => {
     pool = createPool(testDatabaseUrl);
     await migrate(pool);
+    // EVENTS_PARTITIONED=1 runs this whole suite on the month-partitioned analytics_events (story 14.11).
+    if (process.env['EVENTS_PARTITIONED'] === '1') {
+      await pool.query('DROP TABLE IF EXISTS analytics_events_old, analytics_events_next CASCADE');
+      await backfillStep(pool, { watermarkMs: 0 });
+      await pool.query('DROP TABLE IF EXISTS analytics_events_old CASCADE');
+      expect(await eventsLayout(pool)).toBe('partitioned');
+    }
     server = await listen(pool);
   });
 

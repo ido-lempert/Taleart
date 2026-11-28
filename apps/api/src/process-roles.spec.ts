@@ -21,8 +21,8 @@ import {
 
 describe('process roles from the environment (spine AD-20)', () => {
   it('with nothing set behaves as before: migrate, jobs on, sweepers only log (R28)', () => {
-    expect(processRolesFromEnv({})).toEqual({ migrate: 'auto', jobs: true, sweep: 'dry-run', sweepIntervalHours: 24 });
-    expect(processRolesFromEnv({ TALEART_MIGRATE: '', TALEART_JOBS: ' ', TALEART_SWEEP: '', TALEART_SWEEP_INTERVAL_HOURS: '' })).toEqual(
+    expect(processRolesFromEnv({})).toEqual({ migrate: 'auto', jobs: true, sweep: 'dry-run', sweepIntervalHours: 24, eventPartitioning: 'off' });
+    expect(processRolesFromEnv({ TALEART_MIGRATE: '', TALEART_JOBS: ' ', TALEART_SWEEP: '', TALEART_SWEEP_INTERVAL_HOURS: '', EVENT_PARTITIONING: '' })).toEqual(
       processRolesFromEnv({}),
     );
   });
@@ -33,6 +33,8 @@ describe('process roles from the environment (spine AD-20)', () => {
     [{ TALEART_MIGRATE: 'AUTO', TALEART_JOBS: 'ON' }, { migrate: 'auto', jobs: true }],
     [{ TALEART_SWEEP: 'on', TALEART_SWEEP_INTERVAL_HOURS: '6' }, { sweep: 'on', sweepIntervalHours: 6 }],
     [{ TALEART_SWEEP: 'off' }, { sweep: 'off' }],
+    [{ EVENT_PARTITIONING: 'on' }, { eventPartitioning: 'on' }],
+    [{ EVENT_PARTITIONING: ' OFF ' }, { eventPartitioning: 'off' }],
   ])('reads %j', (env, expected) => {
     expect(processRolesFromEnv(env)).toMatchObject(expected);
   });
@@ -41,6 +43,7 @@ describe('process roles from the environment (spine AD-20)', () => {
     [{ TALEART_MIGRATE: 'sometimes' }, 'TALEART_MIGRATE'],
     [{ TALEART_JOBS: 'maybe' }, 'TALEART_JOBS'],
     [{ TALEART_SWEEP: 'yes' }, 'TALEART_SWEEP'],
+    [{ EVENT_PARTITIONING: 'maybe' }, 'EVENT_PARTITIONING'],
     [{ TALEART_SWEEP_INTERVAL_HOURS: '0' }, 'TALEART_SWEEP_INTERVAL_HOURS'],
     [{ TALEART_SWEEP_INTERVAL_HOURS: '1.5' }, 'TALEART_SWEEP_INTERVAL_HOURS'],
   ])('throws for %j, naming the variable', (env, name) => {
@@ -378,6 +381,7 @@ describe('with a database', () => {
       jobs: true,
       sweep: 'dry-run',
       sweepIntervalHours: 24,
+      eventPartitioning: 'off',
       ...overrides,
     });
     const orphans = [`tales/${randomUUID()}.png`, `media/${randomUUID()}.png`, `fonts/${randomUUID()}.woff2`];
@@ -412,14 +416,17 @@ describe('with a database', () => {
 
     it('off schedules no sweeper, and jobs off schedules nothing', () => {
       const { storage } = makeStorage();
-      expect(backgroundJobs(pool, storage, roles({ sweep: 'off' })).map((j) => j.name)).toEqual(['analytics-retention']);
+      expect(backgroundJobs(pool, storage, roles({ sweep: 'off' })).map((j) => j.name)).toEqual(['analytics-retention', 'analytics-partitions']);
       expect(backgroundJobs(pool, storage, roles({ jobs: false }))).toEqual([]);
     });
 
-    it('retention runs at start, the sweepers wait a delay', () => {
+    it('retention and the partition job run at start, the sweepers wait a delay', () => {
       const { storage } = makeStorage();
       const jobs = backgroundJobs(pool, storage, roles({}));
-      expect(jobs.filter((j) => j.atStart).map((j) => j.name)).toEqual(['analytics-retention']);
+      expect(jobs.filter((j) => j.atStart).map((j) => j.name)).toEqual(['analytics-retention', 'analytics-partitions']);
+      // daily with EVENT_PARTITIONING=off; every minute with on, so a long copy goes on across runs
+      expect(jobs.find((j) => j.name === 'analytics-partitions')?.intervalMs).toBe(24 * 60 * 60_000);
+      expect(backgroundJobs(pool, storage, roles({ eventPartitioning: 'on' })).find((j) => j.name === 'analytics-partitions')?.intervalMs).toBe(60_000);
     });
 
     it('schedules the limiter counter expiry hourly, only with the postgres limiter store', () => {

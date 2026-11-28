@@ -10,7 +10,7 @@ export interface EnvTableRow {
 }
 
 /** The version of deploy/contract/env-contract.json the table and the release notes were generated from. */
-export const ENV_CONTRACT_VERSION = "1.4.0";
+export const ENV_CONTRACT_VERSION = "1.5.0";
 
 /** The variables of the Compose install, in contract order. */
 export const ENV_TABLE_ROWS: readonly EnvTableRow[] = [
@@ -24,6 +24,7 @@ export const ENV_TABLE_ROWS: readonly EnvTableRow[] = [
   {"name":"SDK_BUILDS_KEPT","type":"custom","default":"5","allowed":"See the meaning","scope":"api, compose","secret":false,"meaning":"How many SDK builds stay at their pinned URLs, the current one included: 2 to 100 (an old and a new process each keep their build during a rolling deploy)."},
   {"name":"TALEART_METRICS","type":"enum","default":"off","allowed":"on, off","scope":"api","secret":false,"meaning":"on serves Prometheus metrics at /metrics, for the bearer token in TALEART_METRICS_TOKEN. off (the default) leaves /metrics a 404. on without a token stops the API at start; any other value stops it too."},
   {"name":"TALEART_METRICS_TOKEN","type":"string","default":"None","allowed":"Text","scope":"api","secret":true,"meaning":"The bearer token a Prometheus scrape of /metrics sends (Authorization: Bearer <token>). Needed when TALEART_METRICS=on. Use a long random value, for example openssl rand -hex 32."},
+  {"name":"EVENT_PARTITIONING","type":"enum","default":"off","allowed":"off, on","scope":"api","secret":false,"meaning":"on lets the jobs task (TALEART_JOBS=on) move the analytics events to a table partitioned by month of the server's receive time, while events keep arriving: it builds a new table, copies the rows in batches, then swaps the names in one short transaction. The old table stays as analytics_events_old until you drop it (see the analytics reference). With partitioning, retention drops whole months: an event is kept for at least 400 and at most about 431 days. off (the default) changes nothing. Turning it off after the move keeps the partitioned table; going back to a plain one is documented SQL."},
   {"name":"TALEART_SECRET_KEY","type":"string","default":"Empty","allowed":"Text","scope":"api, compose","secret":true,"meaning":"Encrypts the sign-in provider secrets stored in the database: 32 random bytes, base64 (openssl rand -base64 32). Empty: the API runs but refuses to save provider secrets."},
   {"name":"TALEART_SETUP_PASSWORD","type":"enum","default":"false","allowed":"true, false","scope":"api, compose","secret":false,"meaning":"true lets the first admin set up with a username and password instead of a passkey. Off by default."},
   {"name":"TALEART_SEED_DEMO","type":"enum","default":"false","allowed":"true, false","scope":"api, compose","secret":false,"meaning":"true fills a new install with the demo project for the first admin, right after setup. It only ever runs for the first admin of an empty install."},

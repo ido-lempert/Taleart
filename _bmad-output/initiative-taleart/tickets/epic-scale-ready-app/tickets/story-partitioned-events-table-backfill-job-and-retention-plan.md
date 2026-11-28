@@ -3,14 +3,14 @@ title: 'Partitioned events table, backfill job and retention'
 type: 'feature'
 ticket: '11'
 created: '2026-11-28'
-status: 'ready-for-dev'
+status: 'built'
 baseline_revision: 'a534384ea94c1d44678a6633aeda4ae173c85e5e'
 route: 'full'
 route_source: 'auto'
 risk: 'high'
-review: ''
-review_source: ''
-lenses_ran: []
+review: 'quick'
+review_source: 'pinned'
+lenses_ran: ['quick']
 review_loop_iteration: 0
 context: ['{project-root}/_bmad-output/initiative-taleart/architecture-scale-deployment/architecture-scale-deployment.md']
 ---
@@ -69,16 +69,16 @@ context: ['{project-root}/_bmad-output/initiative-taleart/architecture-scale-dep
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `libs/server/analytics/src/lib/partitioning.ts` (new) -- layout detection from `pg_partitioned_table`; `ensureMonthPartitions`; create `analytics_events_next`; copy batch; verify; swap; DEFAULT repair -- the whole data move as small tested functions
-- [ ] `libs/server/analytics/src/lib/partitioning.spec.ts` (new) -- unit spec with a fake `Db`: SQL shape, bounds in UTC (`+00`), batch keyset, refusal paths
-- [ ] `libs/server/analytics/src/lib/retention.ts` + `retention.spec.ts` -- partitioned branch (drop by upper bound, DEFAULT row delete, lock_timeout retry); plain branch byte-identical
-- [ ] `libs/server/analytics/src/index.ts` -- export the new functions
-- [ ] `apps/api/src/process-roles.ts` + `process-roles.spec.ts` -- `EVENT_PARTITIONING` (`off` default; unknown value refuses to start)
-- [ ] `apps/api/src/jobs.ts` + `main.ts` log line -- job `analytics-partitions` (atStart, every 1 min while a backfill runs, else daily): maintain partitions; on+plain: one time-boxed (50 s) backfill step; shared try-lock `analytics-layout` also taken by `analytics-retention`
-- [ ] `apps/api/src/events-partitioning.spec.ts` (new) -- integration against real PostgreSQL in its own database (pattern of `process-roles.spec.ts`): seeded backfill with concurrent inserts, kill and resume, forced swap failure, rollback SQL, retention drop, metrics and `app.spec` analytics blocks on the partitioned shape
-- [ ] `deploy/contract/env-contract.json`, `docker-compose.yml`, regenerate `.env.example` and the docs env table -- variable `EVENT_PARTITIONING`
-- [ ] docs (`analytics-reference.ts`, `analytics-guide.ts`, `legal-privacy.ts`, `scale-guide.ts`, `operator-release-notes.ts`) -- retention bound, switch on/off, rollback, screenshots only if a visible page changes (retention row)
-- [ ] spines -- AD-10 wording corrected to the code; AD-24 fixed for question 1 and for "received_at already exists"
+- [x] `libs/server/analytics/src/lib/partitioning.ts` (new) -- layout detection from `pg_partitioned_table`; `ensureMonthPartitions`; create `analytics_events_next`; copy batch; verify; swap; DEFAULT repair -- the whole data move as small tested functions
+- [x] `libs/server/analytics/src/lib/partitioning.spec.ts` (new) -- unit spec with a fake `Db`: SQL shape, bounds in UTC (`+00`), batch keyset, refusal paths
+- [x] `libs/server/analytics/src/lib/retention.ts` + `retention.spec.ts` -- partitioned branch (drop by upper bound, DEFAULT row delete, lock_timeout retry); plain branch byte-identical
+- [x] `libs/server/analytics/src/index.ts` -- export the new functions
+- [x] `apps/api/src/process-roles.ts` + `process-roles.spec.ts` -- `EVENT_PARTITIONING` (`off` default; unknown value refuses to start)
+- [x] `apps/api/src/jobs.ts` + `main.ts` log line -- job `analytics-partitions` (atStart, every 1 min while a backfill runs, else daily): maintain partitions; on+plain: one time-boxed (50 s) backfill step; shared try-lock `analytics-layout` also taken by `analytics-retention`
+- [x] `apps/api/src/events-partitioning.spec.ts` (new) -- integration against real PostgreSQL in its own database (pattern of `process-roles.spec.ts`): seeded backfill with concurrent inserts, kill and resume, forced swap failure, rollback SQL, retention drop, metrics and `app.spec` analytics blocks on the partitioned shape
+- [x] `deploy/contract/env-contract.json`, `docker-compose.yml`, regenerate `.env.example` and the docs env table -- variable `EVENT_PARTITIONING`
+- [x] docs (`analytics-reference.ts`, `analytics-guide.ts`, `legal-privacy.ts`, `scale-guide.ts`, `operator-release-notes.ts`) -- retention bound, switch on/off, rollback, screenshots only if a visible page changes (retention row)
+- [x] spines -- AD-10 wording corrected to the code; AD-24 fixed for question 1 and for "received_at already exists"
 
 **Acceptance Criteria:**
 - Given 5 million seeded rows and `EVENT_PARTITIONING=on`, when ingest continues for the whole move, then after the swap `count(*)` and a per-month `count` plus `sum(id)` of the new table equal the old table's up to the swap id, and the swap lock is held under 5 s.
@@ -88,9 +88,29 @@ context: ['{project-root}/_bmad-output/initiative-taleart/architecture-scale-dep
 
 ## Implementation Notes
 
-## Plan Change Log
+Decisions taken by the builder without a human (2026-11-28, owner: "continue by yourself", recommended option each):
+- `SCHEMA_VERSION` is not changed (the spec pins 2 today; no migration step changed). `migrateAnalytics` is untouched and a no-op on both shapes (spec checks the index list before and after).
+- `EVENT_PARTITIONING` is read in `process-roles.ts` (unknown value refuses to start); contract 1.5.0, `composePass: true`, in `docker-compose.yml`, `.env.example` and the docs env table regenerated. It is not in `.env.docker.example`, so the docker page table does not list it.
+- Jobs: `analytics-partitions` (atStart; every 60 s with `on`, daily with `off`) and the retention job share the advisory lock `analytics-layout`. Retention waits up to 3 min for it (the move holds it up to 50 s of each minute); the partitions job skips silently when it is busy.
+- `retention.ts` keeps `purgeAnalyticsEvents` byte-identical; `retainAnalyticsEvents` picks the shape.
+- Swap tail check is an anti-join (every old row since watermark minus 10 min exists in the new table), not a count compare, so a retention delete of an old-`at` row cannot block the swap. The old table's comment records the swap time for the rollback SQL.
+- The 5M-row measurement is an opt-in test (`EVENTS_BACKFILL_ROWS=5000000`); without it the spec skips it.
+- app.spec.ts runs on the partitioned shape with `EVENTS_PARTITIONED=1` (own database); all 728 tests passed that way on PostgreSQL 16.
+- Measured (postgres:16-alpine and 18-alpine in Docker, fsync off, laptop, ingest of one insert every ~2 ms running): 5,000,000 rows seeded over 150 days; move 170.7 s (16) and 168.8 s (18), about 29,000 rows/s; swap lock held 921 ms and 929 ms (tail 25,541 and 24,830 rows); rows inserted by the live ingest during and after the move 54,646 and 54,297, all present once; rows lost 0, duplicated 0; worst single insert latency 926 and 930 ms (the swap wait); count(*) and sum(id) per month equal; verification took 10 and 17 s.
 
 ## Review Triage Log
+
+Quick lens (one subagent), 2026-11-28:
+- No progress log during the long copy: medium, patch (job now returns the step message every run).
+- Retention starved by the layout lock while a move runs: medium, patch (retention waits up to 3 min for the lock; busy partitions job is silent).
+- Log noise from skipped runs: low, patch (same change).
+- `analytics-reference.ts` line 134 still says only "400 days": low, patch (431-day note added).
+- Scale test not in the default suite: false, it is opt-in by plan ("if it fits"); measured and recorded above.
+- Partial `_next` resume only tops up current and future months: medium, patch (resume uses the same month list as creation).
+- Duplicate import in retention.spec.ts: low, patch (merged).
+- Stray DEFAULT row can create a long run of months, and a drop/recreate cycle at the 400/431 boundary: low, patch (months capped one year ahead; maintenance keeps from the month of the cutoff).
+
+## Plan Change Log
 
 ## Design Notes
 

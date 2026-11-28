@@ -419,7 +419,7 @@ import { RouterLink } from '@angular/router';
         <tbody>
           <tr>
             <td>Analytics events</td>
-            <td>400 days, then deleted by a job that runs once a day</td>
+            <td>400 days, then deleted by a job that runs once a day. An install that turns on partitioning of the events table (<code>EVENT_PARTITIONING=on</code>) deletes whole months instead: an event is kept at least 400 and at most about 431 days.</td>
             <td>Automatic</td>
           </tr>
           <tr>
