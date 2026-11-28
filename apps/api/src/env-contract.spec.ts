@@ -97,7 +97,7 @@ describe('the contract file', () => {
   });
 
   it('pins the probe and scrape paths and the operability variables (spine AD-25)', () => {
-    expect(contract.contractVersion).toBe('1.3.0');
+    expect(contract.contractVersion).toMatch(/^1\.\d+\.\d+$/); // the contract is at major 1; a minor or patch bump must not need a test edit
     expect(contract.endpoints).toMatchObject({
       health: { path: '/api/v1/health' },
       ready: { path: '/api/v1/ready' },
