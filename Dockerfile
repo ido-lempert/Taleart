@@ -5,7 +5,7 @@
 #   docker build --target dashboard -t taleart/dashboard .
 # docker-compose.yml builds both for you.
 
-ARG NODE_VERSION=24.10.0
+ARG NODE_VERSION=24.22.3
 
 # ---------------------------------------------------------------------------
 # build: install the workspace and run the Nx builds (Web SDK, API, dashboard).

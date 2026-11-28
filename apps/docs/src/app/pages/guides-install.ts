@@ -22,7 +22,7 @@ npx nx serve dashboard   # documented, not executed for this guide
 <p>This starts the API (port 3333) and the dashboard (port 4200); the dashboard proxies <code>/api</code> to the API. Sign-in redirect and passkeys use <code>http://localhost:4200</code> by default (<code>RP_ID</code>, <code>RP_ORIGIN</code>).</p>
 <h3 id="what-was-actually-tested">What was actually tested</h3>
 <ul>
-<li><code>npm ci</code> (Node 24.10.0).</li>
+<li><code>npm ci</code> (Node 24.22.3).</li>
 <li>PostgreSQL on localhost:5432 with user, password and database <code>taleart</code> (the API's default).</li>
 <li><code>npx nx build api</code>, then <code>node dist/apps/api/main.js</code> (API on port 3333).</li>
 <li><code>npx nx build dashboard --configuration=development</code>, served as static files on port 4200 with <code>/api</code>, <code>/delivery</code> and <code>/sdk</code> forwarded to port 3333.
