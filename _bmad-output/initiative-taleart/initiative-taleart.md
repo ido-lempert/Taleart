@@ -7,6 +7,7 @@ sources:
 companions:
   - _bmad-output/initiative-taleart/prd-taleart/prd-taleart.md
   - _bmad-output/initiative-taleart/architecture-taleart/architecture-taleart.md
+  - _bmad-output/initiative-taleart/architecture-scale-deployment/architecture-scale-deployment.md
 risk: high
 ---
 

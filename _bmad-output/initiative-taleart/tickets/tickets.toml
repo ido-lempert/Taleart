@@ -95,3 +95,19 @@ title = "Two-factor authentication with authenticator apps"
 description = "A second sign-in step for password and provider accounts with an authenticator app or a recovery code, enrolled by QR code and managed by the user; an admin sets it off, optional or required; passkey sign-in is unchanged (owner request 2026-11-26)."
 covers = []
 after = []
+
+[[epic]]
+id = 14
+slug = "epic-scale-ready-app"
+title = "Scale-ready app: one image, simple on-prem by default, many instances when needed"
+description = "Two instances of one image, with shared credential limits and an S3 bucket, give the same answers and protections as one, an install that sets no new variable sees no change, and every published figure is backed by a benchmark run (scale-deployment spine AD-18 to AD-25, AD-27; owner request 2026-11-28)."
+covers = []
+after = []
+
+[[epic]]
+id = 15
+slug = "epic-aws-blueprint"
+title = "AWS blueprint: a trial profile and a scale profile from one contract"
+description = "A separate repository deploys the TaleArt image on AWS as a cheap trial profile and a scale profile, with prices and capacity published with region, date and Amazon links, and a Torque blueprint governing it (scale-deployment spine AD-26, AD-27; owner request 2026-11-28)."
+covers = []
+after = [{ epic = 14, needs = "the env contract (14.1), the S3 adapter (14.6) and the bench harness (14.12)" }]

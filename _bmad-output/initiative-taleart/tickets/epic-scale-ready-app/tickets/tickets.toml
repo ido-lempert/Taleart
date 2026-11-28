@@ -1,0 +1,167 @@
+# The epic's agreed stories, in build order. Table order is build order; id is permanent.
+# Approved by the owner 2026-11-28 (two epics, a two-instance end-to-end suite and a refactor sweep). All work is on branch feat/scale-deployment.
+
+[[entry]]
+id = 1
+type = "story"
+title = "Tracer: the env contract, one variable end to end"
+description = "Adds the versioned contract file, validates the environment against it at start, passes every contract variable through Compose, and generates .env.example and a docs table from it; bumps the stale Node pin."
+verify = "Set an invalid value for one contract variable: start stops naming it; set an unknown variable: start warns; docker compose passes the variable to the api container; .env.example and the docs table list it; CI fails when code reads a variable the contract lacks."
+covers = ["R27", "R28"]
+after = []
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 2
+type = "story"
+title = "Extend the storage port"
+description = "Adds streaming and ranged read, stat, delete and list by prefix to the storage port and the disk adapter, and moves the sweepers and SDK builds onto the port."
+verify = "The disk adapter passes a port contract suite for each new method; the three sweepers and the SDK builds run with no direct disk path; the existing suites pass on a default environment."
+covers = ["R28", "R29"]
+after = []
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 3
+type = "story"
+title = "Cache validators and streamed media"
+description = "Serves media by streaming, answers the SDK bundle's If-None-Match without a database lookup, checks publication before any 304 for media, and adds the cache-window variables defaulting to today's headers."
+verify = "A large media file is served without being held in memory; a conditional request for unpublished media gets 404, never 304; with no variable set the headers equal the previous release's; with a window set they change and the docs name the longest stale time."
+covers = ["R29", "R30"]
+after = [1, 2]
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 4
+type = "story"
+title = "Operability baseline"
+description = "Adds /api/v1/ready, request ids in every log line, an access log, an opt-in token-protected /metrics, SIGTERM closing open MCP streams, and pool size and database TLS variables."
+verify = "With the database stopped, /api/v1/ready returns 503 while /api/v1/health stays 200; a request's id appears in its response and every log line; SIGTERM with an open MCP stream exits 0 inside the deadline."
+covers = ["R32"]
+after = [1]
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 5
+type = "story"
+title = "Process roles, schema version and scheduled sweepers"
+description = "Adds TALEART_MIGRATE and TALEART_JOBS, a schema-version row, environment flags applied in every role, and schedules the three orphan sweepers and the retention job under advisory locks."
+verify = "A task started with migrations off on an older schema is not ready and does not serve; migrate-only exits 0 after migrating; with two tasks the jobs run once; an unreferenced media file is removed on schedule; a default start behaves as before."
+covers = ["R28", "R33"]
+after = [1, 2, 4]
+hitl = false
+risk = "high"
+
+[[entry]]
+id = 6
+type = "story"
+title = "S3 adapter and its contract suite"
+description = "Adds MEDIA_STORAGE=s3 with the bucket never public, settings for compatible stores, and one contract suite that disk and S3 both pass against a real S3-compatible store (the store is chosen and pinned here)."
+verify = "Disk and S3 pass the same suite in CI; unpublished media answers 404 with the S3 adapter; uploading and serving media works end to end with S3 selected."
+covers = ["R29", "R31"]
+after = [1, 2]
+hitl = false
+risk = "high"
+
+[[entry]]
+id = 7
+type = "story"
+title = "SDK builds on the storage port"
+description = "Stores the SDK bundle and pinned builds through the port so any instance can serve them."
+verify = "With S3 selected, two instances serve the same pinned SDK build after one of them restarts with an empty local folder."
+covers = ["R31"]
+after = [6]
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 8
+type = "story"
+title = "Async limiter port with the in-memory adapter"
+description = "Moves every credential limiter behind an async LimiterStore port with fixed-window failure counters, keeping the in-memory adapter as the default."
+verify = "Every call site is async; the existing sign-in, token and reset limiter tests pass unchanged; a successful attempt never writes."
+covers = ["R28", "R34"]
+after = []
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 9
+type = "story"
+title = "PostgreSQL limiter adapter"
+description = "Adds LIMITER_STORE=postgres on an unlogged table with an atomic upsert, fail-closed on a store error, and refuses to start with the memory limiter when more than one instance is declared."
+verify = "With two instances, failed sign-ins counted on one count on the other; a store error refuses the attempt with 503; starting two instances declared with the memory limiter fails with a message."
+covers = ["R34"]
+after = [5, 8]
+hitl = false
+risk = "high"
+
+[[entry]]
+id = 10
+type = "story"
+title = "Event sink port and buffered sink"
+description = "Puts event ingest behind an EventSink port with the direct sink as default and a buffered sink with a bound that answers 503 with Retry-After."
+verify = "The default sink behaves as before; the buffered sink flushes by size and time; past its bound a beacon gets 503 with Retry-After; events are stored with unchanged names and meaning."
+covers = ["R28", "R35"]
+after = [1]
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 11
+type = "story"
+title = "Partitioned events table, backfill job and retention"
+description = "Adds the opt-in partitioned events table on receive time, a resumable batched backfill job, partition pre-creation by the jobs role, concurrent detach and drop retention, and corrects the AD-10 wording to the code."
+verify = "With partitioning on, a seeded table is backfilled while ingest continues, a client with a wrong timestamp lands in a valid partition, retention drops a partition, and the docs state the one-month overshoot; with it off nothing changes."
+covers = ["R35"]
+after = [5, 10]
+hitl = false
+risk = "high"
+plan_checkpoint = true
+[[entry]]
+id = 12
+type = "story"
+title = "Bench harness and schemas"
+description = "Adds the benchmark harness, one fixed scenario against its own database, and versioned JSON Schemas for the result and for profile-facts."
+verify = "Running the harness against a local install writes a result that validates against the schema and names app version, contract version, profile and requests per second at the p95 target."
+covers = ["R36"]
+after = [1]
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 13
+type = "story"
+title = "Docs generator and the scale guide"
+description = "Makes the docs build refuse a price or capacity figure without region, date, Amazon link or benchmark run id, and writes the scale guide, variable table and profile-comparison page with real screenshots."
+verify = "The docs build fails on a figure missing any of the four; it passes on a figure from a profile-facts file; the guide pages carry current screenshots and reference tables."
+covers = ["R27", "R36"]
+after = [1, 12]
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 15
+type = "story"
+title = "Refactor sweep"
+description = "Cleanup only, from plans and review findings this epic deferred."
+verify = "Scope is set from the deferred findings at its start; the existing suites and the two-instance suite pass after it."
+covers = ["R28"]
+after = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 14
+type = "story"
+title = "Two-instance end-to-end suite"
+description = "Runs two instances of the image with the PostgreSQL limiter, S3 and a stale-schema task, and proves the scale claims together."
+verify = "The suite passes: a throttle shared across both instances, media and SDK builds identical from either, a stale-schema task not ready; and it fails when the shared limiter is switched to memory."
+covers = ["R31", "R33", "R34"]
+after = [7, 9, 11, 15]
+hitl = false
+risk = "medium"

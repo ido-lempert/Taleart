@@ -1,0 +1,57 @@
+# The epic's agreed stories, in build order. Table order is build order; id is permanent.
+# Approved by the owner 2026-11-28. The work happens in the separate repository; these entries track it.
+
+[[entry]]
+id = 1
+type = "story"
+title = "Tracer: the trial profile in a fresh account"
+description = "Creates the repository and deploys one instance running the image with media on S3, no load balancer and no NAT gateway, with a one-command teardown. The owner creates the repository and supplies the AWS account."
+verify = "Apply in a fresh account ends with a working dashboard URL and an upload stored in S3; destroy leaves no billable resource."
+covers = ["R37", "R38"]
+after = ["14.1", "14.6"]
+hitl = true
+risk = "high"
+
+[[entry]]
+id = 2
+type = "story"
+title = "Cost and facts"
+description = "Adds the Price List script, the Free Tier link and date, the instance type chosen from the AWS CLI, a bench run after apply, and profile-facts.json for the trial profile."
+verify = "The app repository's docs build accepts the trial's profile-facts.json; removing the region, date or link makes it fail; the public IPv4 charge is in the estimate."
+covers = ["R38", "R39"]
+after = [1, "14.12"]
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 3
+type = "story"
+title = "The scale profile"
+description = "Deploys at least two API tasks, a dashboard task, one-off migrate and jobs tasks, RDS PostgreSQL, S3 and CloudFront, and records which Free Tier plan it needs."
+verify = "After apply a rolling deploy keeps /api/v1/ready green, and the epic 14 two-instance checks pass against the deployment; its profile-facts.json is accepted by the docs build."
+covers = ["R38", "R39", "R40"]
+after = [2]
+hitl = false
+risk = "high"
+
+[[entry]]
+id = 4
+type = "story"
+title = "Torque blueprint and the move from trial to scale"
+description = "Wraps either profile in a Torque blueprint and documents the dump-and-restore move with its steps."
+verify = "Torque deploys each profile from the blueprint; a trial install with tales is moved to scale and every tale is present."
+covers = ["R41"]
+after = [3]
+hitl = true
+risk = "medium"
+
+[[entry]]
+id = 5
+type = "story"
+title = "Refactor sweep"
+description = "Cleanup only, from plans and review findings this epic deferred."
+verify = "Scope is set from the deferred findings at its start; both profiles still apply and destroy cleanly."
+covers = ["R37"]
+after = [1, 2, 3, 4]
+hitl = false
+risk = "low"
