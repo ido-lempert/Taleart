@@ -50,3 +50,13 @@ export function limiterSettingsFromEnv(env: NodeJS.ProcessEnv = process.env): { 
 export function limiterStoreFor(kind: LimiterStoreKind, pool: Pool): LimiterStore {
   return kind === 'postgres' ? new PostgresLimiterStore(pool) : new MemoryLimiterStore();
 }
+
+/**
+ * A line for a process that runs no jobs while the limiter keeps its counters in PostgreSQL, or null. The hourly delete
+ * of ended counters is a background job: at least one task of the deployment must run with TALEART_JOBS=on, or the
+ * table keeps a row for every distinct key it has seen. The process cannot see its siblings, so this only reminds.
+ */
+export function limiterJobsNote(kind: LimiterStoreKind, jobsOn: boolean): string | null {
+  if (kind !== 'postgres' || jobsOn) return null;
+  return `${LIMITER_STORE_ENV}=postgres with TALEART_JOBS=off: this process never deletes ended limiter counters; keep at least one task of the deployment on TALEART_JOBS=on or the limiter_counters table only grows`;
+}

@@ -64,6 +64,29 @@ describe('shutdown with an open MCP stream', () => {
     expect(server.listening).toBe(false);
   }, 15_000);
 
+  it('destroys the socket of a stream whose client stopped reading, without waiting for the idle sweep', async () => {
+    const { web, routes } = app();
+    const server = createServer(web);
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+    const port = (server.address() as AddressInfo).port;
+    const stream = await new Promise<import('node:http').IncomingMessage>((resolve, reject) => {
+      httpGet(
+        { host: '127.0.0.1', port, path: `/api/v1${MCP_PATH}/sse`, headers: { Authorization: 'Bearer tat_testtoken0000000000000000000000000000' } },
+        resolve,
+      ).on('error', reject);
+    });
+    stream.pause(); // the client reads nothing more
+    stream.on('error', () => undefined);
+    const open = () => new Promise<number>((resolve) => server.getConnections((_err, count) => resolve(count)));
+    expect(await open()).toBe(1);
+    routes.closeStreams();
+    const until = Date.now() + 3000;
+    while ((await open()) > 0 && Date.now() < until) await new Promise((r) => setTimeout(r, 25));
+    expect(await open()).toBe(0);
+    stream.destroy();
+    server.close();
+  });
+
   it('exits 1 at the deadline when work does not finish', async () => {
     const web = express();
     web.get('/slow', () => undefined); // never answers

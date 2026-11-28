@@ -1,6 +1,6 @@
 import { MemoryLimiterStore, PostgresLimiterStore } from '@taleart/server-access';
 import type { Pool } from 'pg';
-import { instancesFromEnv, limiterSettingsFromEnv, limiterStoreFor, limiterStoreKindFromEnv } from './limiter-config';
+import { instancesFromEnv, limiterJobsNote, limiterSettingsFromEnv, limiterStoreFor, limiterStoreKindFromEnv } from './limiter-config';
 
 describe('limiter settings from the environment (spine AD-21)', () => {
   it('defaults to the memory store and one instance', () => {
@@ -29,5 +29,19 @@ describe('limiter settings from the environment (spine AD-21)', () => {
   it('builds the store for the kind', () => {
     expect(limiterStoreFor('memory', {} as Pool)).toBeInstanceOf(MemoryLimiterStore);
     expect(limiterStoreFor('postgres', {} as Pool)).toBeInstanceOf(PostgresLimiterStore);
+  });
+});
+
+describe('limiterJobsNote', () => {
+  it('reminds a process with jobs off that keeps the limiter in PostgreSQL', () => {
+    const note = limiterJobsNote('postgres', false);
+    expect(note).toContain('LIMITER_STORE=postgres');
+    expect(note).toContain('TALEART_JOBS=on');
+  });
+
+  it('says nothing for the memory store, or when this process runs the jobs', () => {
+    expect(limiterJobsNote('memory', false)).toBeNull();
+    expect(limiterJobsNote('postgres', true)).toBeNull();
+    expect(limiterJobsNote('memory', true)).toBeNull();
   });
 });

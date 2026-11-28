@@ -194,8 +194,13 @@ function requestPath(operation: McpOperation, pathParams: Record<string, unknown
   return qs ? `${path}?${qs}` : path;
 }
 
+/** How long a closing event stream may take to flush before its socket is destroyed. */
+const STREAM_CLOSE_GRACE_MS = 1000;
+
 interface Session {
   transport: SSEServerTransport;
+  /** The open event-stream response, destroyed on shutdown so a client that stopped reading cannot hold the stop open. */
+  res: Response;
   /** The token's Authorization header, which a message must repeat. */
   authorization: string;
 }
@@ -328,7 +333,7 @@ export function mcpRouter(doc: OpenApiLike, options: McpOptions = {}): express.R
     }
     const transport = new SSEServerTransport(`${req.baseUrl}/messages`, res);
     const server = serverFor(authorization);
-    sessions.set(transport.sessionId, { transport, authorization });
+    sessions.set(transport.sessionId, { transport, authorization, res });
     res.on('close', () => {
       sessions.delete(transport.sessionId);
       void server.close().catch(() => undefined);
@@ -366,10 +371,17 @@ export function mcpRouter(doc: OpenApiLike, options: McpOptions = {}): express.R
   });
 
   // Ends every open SSE stream, so a shutdown is not held up by connections that never finish on their own
-  // (AD-25). Each stream's `close` handler above then forgets its session.
+  // (AD-25). A reader gets its clean end; a client that has stopped reading would keep its socket open, so the
+  // socket is destroyed after a second if it is still open then. Each stream's `close`
+  // handler above then forgets its session.
   router.closeStreams = () => {
-    for (const { transport } of [...sessions.values()]) {
-      void transport.close().catch(() => undefined);
+    for (const { transport, res } of [...sessions.values()]) {
+      // The socket is taken now: a finished response lets go of it.
+      const socket = res.socket;
+      const force = setTimeout(() => socket?.destroy(), STREAM_CLOSE_GRACE_MS);
+      force.unref();
+      socket?.once('close', () => clearTimeout(force));
+      void transport.close().catch(() => socket?.destroy());
     }
   };
 

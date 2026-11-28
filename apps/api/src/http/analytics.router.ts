@@ -72,7 +72,7 @@ export function eventRateLimit(options: RateLimitOptions | null): RequestHandler
  * its own limit, which accepts `text/plain` too, the type a beacon with a string body is sent as.
  * Answers 202 with the kept and dropped counts; the events themselves are checked by the analytics
  * module. The events go to `sink` (default: inserted at once); a sink that holds its limit of events answers
- * 503 `rate_limited` with `Retry-After`, and the Web SDK sends the batch again.
+ * 503 `rate_limited` with `Retry-After`; the Web SDK tries the batch once more at its next send (not when the page is closing), then drops it.
  */
 export function deliveryEventsRouter(pool: Pool, sink: EventSink = new DirectEventSink(pool)): Router {
   const router = Router();

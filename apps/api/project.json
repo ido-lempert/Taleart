@@ -76,6 +76,18 @@
         "command": "node apps/api/scripts/tale-media-rollback.mjs"
       }
     },
+    "typecheck": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "inputs": [
+        "production",
+        "^production"
+      ],
+      "options": {
+        "command": "tsc -p apps/api/tsconfig.app.json --noEmit",
+        "cwd": "{workspaceRoot}"
+      }
+    },
     "generate-env-example": {
       "executor": "nx:run-commands",
       "cache": false,

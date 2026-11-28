@@ -16,7 +16,7 @@ import { USER_LIST_UPLOAD_DEADLINE_MS } from './http/user-lists.router';
 import { defaultSdkFiles, hasKeptBuilds, sdkBuildsFromEnv, sdkBuildsStoreFromEnv, webSdkFileFromEnv } from './http/sdk.router';
 import { relyingPartyFromEnv, secureCookiesFor } from './auth-config';
 import { createPool, databasePoolMax } from './db';
-import { limiterSettingsFromEnv, limiterStoreFor } from './limiter-config';
+import { limiterJobsNote, limiterSettingsFromEnv, limiterStoreFor } from './limiter-config';
 import { backgroundJobs, scheduleJobs } from './jobs';
 import { applyRuntimeFlags, processRolesFromEnv, runMigrateRole, schemaWatchFor } from './process-roles';
 import { configureTestElementTypes } from './element-types-config';
@@ -66,7 +66,8 @@ async function start(): Promise<void> {
   // copied next to main.js.
   const webSdkFile = webSdkFileFromEnv(process.env['WEB_SDK_FILE'], (p) => resolve(p)) ?? defaultSdkFiles(__dirname).bundleFile;
   // The last SDK_BUILDS_KEPT builds (5) stay at their pinned URLs, in SDK_BUILDS_DIR (default
-  // .data/sdk-builds from the folder the API starts in; `off` keeps only the current one).
+  // .data/sdk-builds from the folder the API starts in) or, with MEDIA_STORAGE=s3, in the media store;
+  // `off` keeps only the current one.
   const sdkBuildsConfig = sdkBuildsFromEnv(process.env, (p) => resolve(p));
   // The element-type registry's test-only types (Tale Studio R8): accepted only with
   // TALE_TEST_ELEMENT_TYPES=on, which is refused in production.
@@ -249,6 +250,8 @@ async function start(): Promise<void> {
     });
   } else {
     log('info', 'Background jobs off (TALEART_JOBS=off): this process serves requests only');
+    const limiterNote = limiterJobsNote(limiter.kind, roles.jobs);
+    if (limiterNote) log('warn', limiterNote);
   }
 
   // On shutdown the API stops taking requests first, ends the open MCP streams, then has SHUTDOWN_DEADLINE_MS
