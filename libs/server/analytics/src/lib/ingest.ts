@@ -68,27 +68,35 @@ export function parseAnalyticsEvent(raw: unknown, now: Date): AcceptedEvent | nu
 }
 
 /**
- * Records one request's analytics events (analytics spec, Delivery API). Each event is checked by
- * {@link parseAnalyticsEvent}; then its group, and its tale, must be placed in the key's zone, and a
- * tale must belong to the event's group. Any event that fails a check is dropped and counted; the
- * others are stored in one statement, with the visitor's hash of the project.
+ * Checks one request's events as the analytics spec states it: each by {@link parseAnalyticsEvent}; then
+ * its group, and its tale, must be placed in the key's zone, and a tale must belong to the event's group.
+ * Returns the events to store; the others are dropped (the caller counts them). Reads only.
  */
-export async function recordAnalyticsEvents(db: Db, input: AnalyticsIngest): Promise<AnalyticsIngestResult> {
+export async function validateAnalyticsEvents(db: Db, input: AnalyticsIngest): Promise<AcceptedEvent[]> {
   const now = input.now ?? new Date();
   const parsed = input.events.map((raw) => parseAnalyticsEvent(raw, now));
   const valid = parsed.filter((event): event is AcceptedEvent => event !== null);
-  if (valid.length === 0) return { accepted: 0, dropped: input.events.length };
+  if (valid.length === 0) return [];
   const targets = await zoneTaleTargets(
     db,
     input.zoneId,
     valid.map((event) => event.groupId),
     valid.flatMap((event) => (event.taleId === null ? [] : [event.taleId])),
   );
-  const kept = valid.filter((event) => {
+  return valid.filter((event) => {
     if (!targets.placedGroupIds.has(event.groupId)) return false;
     if (event.taleId === null) return true;
     return targets.taleGroupIds.get(event.taleId) === event.groupId;
   });
+}
+
+/**
+ * Records one request's analytics events (analytics spec, Delivery API). The events that pass
+ * {@link validateAnalyticsEvents} are stored in one statement, with the visitor's hash of the project; any
+ * event that fails a check is dropped and counted.
+ */
+export async function recordAnalyticsEvents(db: Db, input: AnalyticsIngest): Promise<AnalyticsIngestResult> {
+  const kept = await validateAnalyticsEvents(db, input);
   if (kept.length > 0) {
     await db.query(
       `INSERT INTO analytics_events (project_id, zone_id, group_id, tale_id, type, visitor_hash, at)

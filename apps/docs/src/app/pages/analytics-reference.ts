@@ -291,6 +291,29 @@ export const ANALYTICS_REACH_NOTE = 'Reach is distinct per row: the Reach of a t
     </div>
     <p>{{ reachNote }} Days and rows are counted in UTC.</p>
 
+    <h2 id="ingest">How events are written</h2>
+    <p>
+      By default the API stores each request's events before it answers, so a <code>202</code> means the events are in the
+      database. A busy install can set <code>EVENT_SINK=buffered</code>: the API then keeps events in memory and writes
+      them in batches, as soon as <code>EVENT_BATCH_SIZE</code> (default 500) are waiting or every
+      <code>EVENT_FLUSH_INTERVAL_MS</code> (default 1000), whichever comes first. The event names, fields and meaning do not
+      change, and the metrics count the same rows.
+    </p>
+    <ul>
+      <li>
+        <strong>Loss on a hard kill.</strong> A buffered <code>202</code> is sent before the events are stored. If the process
+        is killed without warning (<code>SIGKILL</code>, out of memory, power loss), the events not yet written are lost: at
+        most <code>EVENT_BUFFER_MAX</code> (default 10000), each no older than the flush interval plus one write. A normal
+        stop (<code>SIGTERM</code>, a deploy) writes them first.
+      </li>
+      <li>
+        <strong>Back-pressure.</strong> The API never holds more than <code>EVENT_BUFFER_MAX</code> events. A request that
+        would pass it stores nothing and answers <code>503</code> with a <code>Retry-After</code> header (the flush interval,
+        in whole seconds); the Web SDK sends the batch again.
+      </li>
+      <li>A write that fails is tried again twice; after the third failure its events are dropped and the API logs it.</li>
+    </ul>
+
     <h2 id="retention">Retention and limits</h2>
     <ul>
       <li>Raw events are kept 400 days, then deleted by the retention job. The metrics are counted from them.</li>

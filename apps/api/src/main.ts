@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { assertEmojiCheckSupported, DELIVERY_API_BASE, PUBLIC_MEDIA_BASE, SDK_BUNDLE_PATH } from '@taleart/contract';
 import { isShippedPlaceholderSecretKey, parseSecretKey, SECRET_KEY_ENV, SimpleWebAuthnVerifier } from '@taleart/server-access';
-import { purgeAnalyticsEvents } from '@taleart/server-analytics';
+import { eventSinkFromEnv, purgeAnalyticsEvents } from '@taleart/server-analytics';
 import { ANALYTICS_RETENTION_DAYS } from '@taleart/contract';
 import { LocalDiskStorage, mediaStorageFromEnv } from '@taleart/server-storage';
 import {
@@ -161,6 +161,10 @@ async function start(): Promise<void> {
   // on loopback with the caller's token, never a host taken from a request.
   const mcpEnabled = mcpEnabledFromEnv(process.env[MCP_ENV]);
   log('info', mcpEnabled ? `MCP server on at /api/v1/mcp/sse (${MCP_ENV}=off turns it off)` : `MCP server off (${MCP_ENV}=off)`);
+  // Where ingested analytics events are written (EVENT_SINK): inserted at once by default, or batched in
+  // process; the buffered sink is flushed on shutdown below.
+  const eventSink = eventSinkFromEnv(pool, process.env, log);
+  log('info', `Analytics events: ${process.env['EVENT_SINK'] === 'buffered' ? 'buffered in process (EVENT_SINK=buffered)' : 'inserted at once (EVENT_SINK=direct)'}`);
   const app = createApp(
     pool,
     frameTypes,
@@ -168,7 +172,7 @@ async function start(): Promise<void> {
     auth,
     { publicApiUrl },
     media,
-    { rateLimit },
+    { rateLimit, eventSink },
     sdk,
     {},
     { enabled: mcpEnabled, apiBase: `http://127.0.0.1:${port}${MANAGEMENT_API_BASE}` },
@@ -220,8 +224,10 @@ async function start(): Promise<void> {
     const outcome = await Promise.race([closed.then(() => 'stopped' as const), deadline]);
     if (outcome === 'deadline') {
       log('error', `Shutdown deadline of ${SHUTDOWN_DEADLINE_MS} ms passed; exiting with work in progress`);
+      await eventSink.close().catch((err) => log('error', 'analytics event flush failed', err));
       process.exit(1);
     }
+    await eventSink.close();
     await pool.end();
     process.exit(0);
   };

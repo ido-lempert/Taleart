@@ -10,12 +10,12 @@ import {
   type AnalyticsAccepted,
 } from '@taleart/contract';
 import { zoneForKey } from '@taleart/server-access';
-import { recordAnalyticsEvents, zoneAnalytics } from '@taleart/server-analytics';
+import { DirectEventSink, EventBufferFullError, zoneAnalytics, type EventSink } from '@taleart/server-analytics';
 import { zoneProjectId, ZoneNotFoundError } from '@taleart/server-zones';
 import express, { Router, type RequestHandler, type Response } from 'express';
 import type { Pool } from 'pg';
 import { allowed } from './authorize';
-import { HttpError, refuseInvalidSiteKey } from './errors';
+import { errorBody, HttpError, refuseInvalidSiteKey } from './errors';
 import { rateLimit, VISITOR_HEADER, visitorId, type RateLimitOptions } from './rate-limit';
 
 /**
@@ -71,9 +71,10 @@ export function eventRateLimit(options: RateLimitOptions | null): RequestHandler
  * for this route: it takes only a zone key (`tak_...`), never a site key, and reads the body with
  * its own limit, which accepts `text/plain` too, the type a beacon with a string body is sent as.
  * Answers 202 with the kept and dropped counts; the events themselves are checked by the analytics
- * module.
+ * module. The events go to `sink` (default: inserted at once); a sink that holds its limit of events answers
+ * 503 `rate_limited` with `Retry-After`, and the Web SDK sends the batch again.
  */
-export function deliveryEventsRouter(pool: Pool): Router {
+export function deliveryEventsRouter(pool: Pool, sink: EventSink = new DirectEventSink(pool)): Router {
   const router = Router();
   router.post(
     '/events',
@@ -99,7 +100,7 @@ export function deliveryEventsRouter(pool: Pool): Router {
         if (visitor === null) {
           throw new HttpError(400, ErrorCodes.visitorIdRequired, 'A valid X-TaleArt-Visitor id is required');
         }
-        const counted = await recordAnalyticsEvents(pool, {
+        const counted = await sink.record({
           projectId: zone.projectId,
           zoneId: zone.zoneId,
           visitorId: visitor,
@@ -108,6 +109,11 @@ export function deliveryEventsRouter(pool: Pool): Router {
         const answer: AnalyticsAccepted = counted;
         res.status(202).json(answer);
       } catch (err) {
+        if (err instanceof EventBufferFullError) {
+          res.setHeader('Retry-After', String(err.retryAfterSeconds));
+          res.status(503).json(errorBody(ErrorCodes.rateLimited, 'Events are arriving faster than they are stored. Try again shortly.'));
+          return;
+        }
         next(err);
       }
     },

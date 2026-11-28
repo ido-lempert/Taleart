@@ -257,6 +257,69 @@
       "description": "The MCP server (/api/v1/mcp/sse, for MCP clients such as Claude Code, with an API token): on by default.\n`off` turns it off for the whole install: its paths answer 404. Any other value stops the API at start."
     },
     {
+      "name": "EVENT_SINK",
+      "type": "enum",
+      "scope": [
+        "api"
+      ],
+      "values": [
+        "direct",
+        "buffered"
+      ],
+      "defaults": {
+        "code": "direct",
+        "compose": ""
+      },
+      "secret": false,
+      "derived": false,
+      "description": "Where analytics events are written (POST /delivery/v1/events). `direct` inserts each request's events before it answers\n(today's behaviour). `buffered` keeps them in process and writes them in batches, by size or time; it answers 202 before\nthe events are stored, so a hard kill (SIGKILL, power loss) loses the events not yet written: at most EVENT_BUFFER_MAX,\neach no older than EVENT_FLUSH_INTERVAL_MS plus one write. A normal stop (SIGTERM) writes them first."
+    },
+    {
+      "name": "EVENT_BUFFER_MAX",
+      "type": "int",
+      "scope": [
+        "api"
+      ],
+      "min": 50,
+      "defaults": {
+        "code": "10000",
+        "compose": ""
+      },
+      "secret": false,
+      "derived": false,
+      "description": "With EVENT_SINK=buffered: the most events held in process, waiting or being written. A request that would pass it\nanswers 503 with Retry-After and nothing is stored; the Web SDK sends the batch again. Also the loss bound on a hard kill. At least 50, the most events one request carries."
+    },
+    {
+      "name": "EVENT_BATCH_SIZE",
+      "type": "int",
+      "scope": [
+        "api"
+      ],
+      "min": 1,
+      "defaults": {
+        "code": "500",
+        "compose": ""
+      },
+      "secret": false,
+      "derived": false,
+      "description": "With EVENT_SINK=buffered: the most events one INSERT writes. Reaching it starts a write at once (capped at EVENT_BUFFER_MAX)."
+    },
+    {
+      "name": "EVENT_FLUSH_INTERVAL_MS",
+      "type": "int",
+      "scope": [
+        "api"
+      ],
+      "min": 100,
+      "defaults": {
+        "code": "1000",
+        "compose": ""
+      },
+      "secret": false,
+      "derived": false,
+      "description": "With EVENT_SINK=buffered: events are written at least this often, in milliseconds. It also sets Retry-After (rounded up to whole seconds)."
+    },
+    {
       "name": "RP_ID",
       "type": "string",
       "scope": [

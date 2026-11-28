@@ -2,6 +2,7 @@ import { DELIVERY_API_BASE, MAX_TALE_DOCUMENT_BYTES, PUBLIC_MEDIA_BASE, SDK_BASE
 import openapiDocument from '@taleart/contract/openapi.json';
 import express from 'express';
 import { MemoryLimiterStore, type LimiterStore, type PasskeyVerifier } from '@taleart/server-access';
+import type { EventSink } from '@taleart/server-analytics';
 import type { MediaStorage } from '@taleart/server-storage';
 import type { FrameTypeRegistry } from '@taleart/server-zones';
 import type { Pool } from 'pg';
@@ -95,6 +96,8 @@ export interface AppDelivery {
   responseRateLimit?: RateLimitOptions | null;
   /** The stricter per-visitor limit of `POST /delivery/v1/events` (analytics); its default when left out, off when null. */
   eventRateLimit?: RateLimitOptions | null;
+  /** Where `POST /delivery/v1/events` writes its events (EVENT_SINK); inserted at once when left out. */
+  eventSink?: EventSink;
 }
 
 /** Where the API is reached from outside. */
@@ -268,6 +271,7 @@ export function createApp(
       rateLimit: delivery.rateLimit,
       responseRateLimit: delivery.responseRateLimit,
       eventRateLimit: delivery.eventRateLimit,
+      eventSink: delivery.eventSink,
     }));
 
   // Published media is public at unguessable URLs (AD-11): no session, no zone or site key.

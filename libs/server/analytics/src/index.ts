@@ -6,10 +6,19 @@ export { migrateAnalytics } from './lib/migration';
 export {
   parseAnalyticsEvent,
   recordAnalyticsEvents,
+  validateAnalyticsEvents,
   type AcceptedEvent,
   type AnalyticsIngest,
   type AnalyticsIngestResult,
 } from './lib/ingest';
+export {
+  BufferedEventSink,
+  DirectEventSink,
+  EventBufferFullError,
+  eventSinkFromEnv,
+  type BufferedEventSinkOptions,
+  type EventSink,
+} from './lib/event-sink';
 export { zoneAnalytics, periodStart } from './lib/metrics';
 export { purgeAnalyticsEvents } from './lib/retention';
 export { visitorHash } from './lib/visitor';

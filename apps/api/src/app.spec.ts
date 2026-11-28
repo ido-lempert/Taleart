@@ -70,7 +70,7 @@ import {
   loadFrameTypeRegistry,
   type FrameTypeRegistry,
 } from '@taleart/server-zones';
-import { purgeAnalyticsEvents, visitorHash } from '@taleart/server-analytics';
+import { BufferedEventSink, purgeAnalyticsEvents, visitorHash } from '@taleart/server-analytics';
 import type { Pool, PoolClient } from 'pg';
 import { parse as parseConnectionString } from 'pg-connection-string';
 import { createApp, type AppAuth, type ProjectMediaOptions, type UserListOptions } from './app';
@@ -12566,6 +12566,48 @@ describe('Management API v1: projects and zones', () => {
           expect(zone.status).toBe(200);
         } finally {
           await new Promise<void>((resolve) => limited.close(() => resolve()));
+        }
+      });
+
+      it('with the buffered sink stores events in batches with unchanged rows, answers 503 with Retry-After past its bound, and writes on close', async () => {
+        const sink = new BufferedEventSink(pool, { maxPending: 3, batchSize: 100, flushIntervalMs: 60_000 });
+        const buffered = createApp(
+          pool,
+          loadFrameTypeRegistry(frameTypesDir),
+          new LocalDiskStorage(mediaDir),
+          { verifier: fakeVerifier },
+          { publicApiUrl },
+          undefined,
+          { rateLimit: null, eventSink: sink },
+        ).listen(0);
+        await new Promise<void>((resolve) => buffered.once('listening', () => resolve()));
+        try {
+          const { zone, group, key } = await zoneWithTale();
+          const url = `http://127.0.0.1:${(buffered.address() as AddressInfo).port}`;
+          const send = (count: number) =>
+            globalThis.fetch(`${url}/delivery/v1/events`, {
+              method: 'POST',
+              headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'X-TaleArt-Visitor': VISITOR_A },
+              body: JSON.stringify({ events: Array.from({ length: count }, () => ({ type: 'impression', groupId: group.id, at: utcAt(0, 0) })) }),
+            });
+          const first = await send(2);
+          expect(first.status).toBe(202);
+          expect(await first.json()).toEqual({ accepted: 2, dropped: 0 });
+          expect((await pool.query('SELECT 1 FROM analytics_events')).rowCount).toBe(0);
+          const refused = await send(2);
+          expect(refused.status).toBe(503);
+          expect(refused.headers.get('retry-after')).toBe('60');
+          expect((await refused.json()).error.code).toBe('rate_limited');
+          expect((await send(1)).status).toBe(202);
+          await sink.close();
+          const { rows } = await pool.query('SELECT * FROM analytics_events');
+          expect(rows).toHaveLength(3);
+          expect(rows[0].type).toBe('impression');
+          expect(rows[0].zone_id).toBe(zone.id);
+          expect(rows[0].visitor_hash).toBe(createHash('sha256').update(`${zone.projectId}:${VISITOR_A}`).digest('hex'));
+        } finally {
+          await sink.close();
+          await new Promise<void>((resolve) => buffered.close(() => resolve()));
         }
       });
 

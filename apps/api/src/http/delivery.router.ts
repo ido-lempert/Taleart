@@ -11,6 +11,7 @@ import {
   type DeliveryZone,
 } from '@taleart/contract';
 import { projectForSiteKey, zoneForKey } from '@taleart/server-access';
+import type { EventSink } from '@taleart/server-analytics';
 import { listDeliveryTaleGroups } from '@taleart/server-tales';
 import { audienceRulesForTaleGroups, passesUserLists, tagRulesForTaleGroups, userListAudiences } from '@taleart/server-targeting';
 import { findZone, getProjectTheme, zoneIdBySlug, type FrameTypeRegistry } from '@taleart/server-zones';
@@ -102,6 +103,8 @@ export interface DeliveryOptions {
    * default when left out (off while the Delivery limit is off), and null turns it off.
    */
   eventRateLimit?: RateLimitOptions | null;
+  /** Where `POST /events` writes its events; inserted at once when left out. */
+  eventSink?: EventSink;
 }
 
 /**
@@ -141,7 +144,7 @@ export function deliveryRouter(pool: Pool, options: DeliveryOptions): Router {
   router.use('/events', eventRateLimit(eventLimit));
   // Before the small-body parser and the key middleware below: the events route reads its own
   // larger body and takes only zone keys, a beacon's key included (analytics).
-  router.use(deliveryEventsRouter(pool));
+  router.use(deliveryEventsRouter(pool, options.eventSink));
   // A small JSON body, parsed here (not by the app's parser) so its refusals carry the CORS headers above.
   router.use(express.json({ limit: DELIVERY_BODY_LIMIT_BYTES }));
   router.use(requireDeliveryKey(pool));
