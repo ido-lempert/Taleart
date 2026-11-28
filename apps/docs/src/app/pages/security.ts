@@ -112,7 +112,7 @@ header X-Content-Type-Options nosniff</code></pre>
     <h2 id="rate-limits">Rate limits and guessing</h2>
     <ul>
       <li>
-        Password sign-in allows a burst of 10 attempts per client address, refilled at 10 per minute. Each username gets
+        Password sign-in allows 10 failed attempts per client address in a one-minute window. Each username gets
         5 wrong guesses, then waits 30 seconds, doubling after each further failure up to 15 minutes. The wait is
         forgotten after an hour without a new failure.
       </li>

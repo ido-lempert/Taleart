@@ -205,7 +205,7 @@ export async function finishSecondStep(
       return { kind: 'invalid' };
     }
     const { userId, throttleKey, attempts } = challenge.data;
-    const wait = throttle.waitMs(throttleKey);
+    const wait = await throttle.waitMs(throttleKey);
     if (wait > 0) return { kind: 'throttled', waitMs: wait };
 
     const totp = await tx.query<{ secretEnc: Buffer; lastStep: string | null }>(
@@ -246,10 +246,9 @@ export async function finishSecondStep(
   if (outcome.kind === 'throttled') throw new SignInThrottledError(Math.ceil(outcome.waitMs / 1000));
   if (outcome.kind === 'invalid') throw new TwoFactorChallengeInvalidError();
   if (outcome.kind === 'wrong') {
-    throttle.failed(outcome.throttleKey);
+    await throttle.failed(outcome.throttleKey);
     throw new TwoFactorCodeInvalidError();
   }
-  throttle.succeeded(outcome.throttleKey);
   return outcome.signedIn;
 }
 
@@ -270,7 +269,7 @@ export async function turnOffTotp(
 ): Promise<void> {
   if ((await signInSettings(db)).twoFactorMode === 'required') throw new TwoFactorRequiredError();
   const throttleKey = `two-factor-off:${userId}`;
-  const wait = throttle.waitMs(throttleKey);
+  const wait = await throttle.waitMs(throttleKey);
   if (wait > 0) throw new SignInThrottledError(Math.ceil(wait / 1000));
 
   const outcome = await inTransaction<'off' | 'wrong' | 'not-enrolled'>(db, async (tx) => {
@@ -288,10 +287,9 @@ export async function turnOffTotp(
   });
   if (outcome === 'not-enrolled') throw new TwoFactorNotStartedError();
   if (outcome === 'wrong') {
-    throttle.failed(throttleKey);
+    await throttle.failed(throttleKey);
     throw new TwoFactorCodeInvalidError();
   }
-  throttle.succeeded(throttleKey);
 }
 
 /**
@@ -369,7 +367,7 @@ export async function finishEnrolStep(
       return { kind: 'invalid' };
     }
     const { userId, throttleKey, attempts } = challenge.data;
-    const wait = throttle.waitMs(throttleKey);
+    const wait = await throttle.waitMs(throttleKey);
     if (wait > 0) return { kind: 'throttled', waitMs: wait };
 
     const totp = await tx.query<{ secretEnc: Buffer; enrolledAt: Date | null }>(
@@ -421,9 +419,8 @@ export async function finishEnrolStep(
   if (outcome.kind === 'not-started') throw new TwoFactorNotStartedError();
   if (outcome.kind === 'invalid') throw new TwoFactorChallengeInvalidError();
   if (outcome.kind === 'wrong') {
-    throttle.failed(outcome.throttleKey);
+    await throttle.failed(outcome.throttleKey);
     throw new TwoFactorCodeInvalidError();
   }
-  throttle.succeeded(outcome.throttleKey);
   return { signedIn: outcome.signedIn, recoveryCodes: outcome.recoveryCodes };
 }

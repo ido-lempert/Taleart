@@ -2,16 +2,20 @@ import { API_TOKEN_PREFIX, ErrorCodes, SESSION_COOKIE, SITE_KEY_PREFIX } from '@
 import {
   API_TOKEN_LAST_USED_INTERVAL_MS,
   authenticateApiToken,
+  FailureLimiter,
   findSessionUser,
+  MemoryLimiterStore,
   touchApiToken,
   type AuthenticatedApiToken,
+  type LimiterAttempt,
+  type LimiterStore,
   type ProjectScope,
 } from '@taleart/server-access';
 import type { RequestHandler, Response } from 'express';
 import type { Pool } from 'pg';
 import { readCookie } from './cookies';
 import { errorBody, HttpError } from './errors';
-import { Buckets, checkRateLimit, RATE_LIMIT_MAX_CLIENTS, rateLimitClient, type RateLimitOptions } from './rate-limit';
+import { failureRuleOf, rateLimitClient, type RateLimitOptions } from './rate-limit';
 
 /**
  * How a Management API request authenticated (epic developer experience 10.1): a passkey session
@@ -23,12 +27,12 @@ export type Credential =
 
 /**
  * The default allowance of failed bearer authentications per address (an IPv4 address or an IPv6
- * /48): 10 at once, refilled at 10 a minute. Every bearer request takes one from the bucket before
- * its lookup and gives it back when the token is valid, so requests at once cannot fail more than
- * the burst between them. With the bucket empty, a valid token still works and a failed attempt
- * answers 429 instead of 401: a stuck script or a flood of guesses never locks valid tokens out,
- * and a guesser learns nothing new (a 429 means only "not a valid token"). A token is 256 random
- * bits, so this is defence in depth, not what keeps tokens safe.
+ * /48): 10 failures per window of a minute, counted in the limiter store (spine AD-21). Only a failed
+ * attempt is written; the bearer requests still in flight count as failures until they finish, so
+ * requests at once cannot fail more than the allowance between them. With the allowance spent, a
+ * valid token still works and a failed attempt answers 429 instead of 401: a stuck script or a flood
+ * of guesses never locks valid tokens out, and a guesser learns nothing new (a 429 means only "not a
+ * valid token"). A token is 256 random bits, so this is defence in depth, not what keeps tokens safe.
  */
 export const DEFAULT_TOKEN_GUESS_LIMIT: RateLimitOptions = { burst: 10, perSecond: 10 / 60 };
 
@@ -58,6 +62,8 @@ function unauthenticated(res: Response, message: string): void {
 export interface CallerOptions {
   /** The allowance of failed bearer authentications per address; null turns the lock-out off. */
   tokenGuessLimit?: RateLimitOptions | null;
+  /** Where failures are counted; the in-memory store when left out. */
+  limiterStore?: LimiterStore;
   /** The clock, for tests. */
   now?: () => number;
 }
@@ -72,7 +78,8 @@ export interface CallerOptions {
  *   other header answers 401 `unauthenticated`. The token acts as its user, whose role and projects
  *   are read now, narrowed to the token's projects; a read-only token may only read (403 otherwise).
  * - Failed bearer attempts count against the address ({@link DEFAULT_TOKEN_GUESS_LIMIT}); with the
- *   bucket empty a failed attempt answers 429 `rate_limited`, while a valid token still works.
+ *   allowance spent a failed attempt answers 429 `rate_limited`, while a valid token still works. A
+ *   limiter store that fails answers 503 (fail closed).
  * - `last_used_at` is written at most once a minute per token and process, and not on a refusal.
  * - Any other request needs a valid session cookie, as before (401 `unauthenticated`). The cookie
  *   keeps its CSRF protections: it is `HttpOnly; SameSite=Strict` and CORS never allows credentials.
@@ -81,7 +88,7 @@ export interface CallerOptions {
 export function requireCaller(pool: Pool, options: CallerOptions = {}): RequestHandler {
   const now = options.now ?? Date.now;
   const limit = options.tokenGuessLimit === undefined ? DEFAULT_TOKEN_GUESS_LIMIT : options.tokenGuessLimit;
-  const failures = limit ? new Buckets(checkRateLimit(limit), RATE_LIMIT_MAX_CLIENTS, now()) : null;
+  const failures = limit ? new FailureLimiter(options.limiterStore ?? new MemoryLimiterStore(now), 'api-token', failureRuleOf(limit), now) : null;
   // When this process last started a `last_used_at` write per token (in flight or done), so requests
   // at once start at most one write per token per interval.
   const touched = new Map<string, number>();
@@ -102,6 +109,7 @@ export function requireCaller(pool: Pool, options: CallerOptions = {}): RequestH
   };
 
   return async (req, res, next) => {
+    let attempt: LimiterAttempt | null = null;
     try {
       const header = req.headers.authorization;
       if (header === undefined) {
@@ -114,22 +122,21 @@ export function requireCaller(pool: Pool, options: CallerOptions = {}): RequestH
       }
 
       const t = now();
-      const bucket = failures?.get(rateLimitClient(req.ip ?? req.socket.remoteAddress), t);
-      // Reserved before the lookup, so concurrent failures cannot exceed the burst; given back below
-      // when the token is valid.
-      const reserved = !!bucket && bucket.tokens >= 1;
-      if (bucket && reserved) bucket.tokens -= 1;
+      const address = rateLimitClient(req.ip ?? req.socket.remoteAddress);
+      // Held while the token is looked up, so concurrent guesses see each other.
+      attempt = failures ? await failures.begin(address) : null;
       const raw = bearerToken(header);
       // Always looked up: a valid token works whatever the address's failures.
       const found = await authenticateApiToken(pool, raw);
-      if (found && bucket && reserved) bucket.tokens += 1;
-      if (!found && failures && bucket && !reserved) {
-        res.setHeader('Retry-After', String(failures.wait(bucket)));
+      if (!found && attempt?.over) {
+        res.setHeader('Retry-After', String(attempt.retryAfterSeconds));
         res.setHeader('Cache-Control', 'no-store');
         res.status(429).json(errorBody(ErrorCodes.rateLimited, 'Too many failed API token attempts. Try again later.'));
         return;
       }
       if (!found) {
+        // Only a failed attempt writes.
+        await attempt?.fail();
         unauthenticated(
           res,
           raw?.startsWith(SITE_KEY_PREFIX)
@@ -160,6 +167,8 @@ export function requireCaller(pool: Pool, options: CallerOptions = {}): RequestH
       next();
     } catch (err) {
       next(err);
+    } finally {
+      attempt?.release();
     }
   };
 }

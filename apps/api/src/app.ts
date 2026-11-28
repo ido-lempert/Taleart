@@ -1,7 +1,7 @@
 import { DELIVERY_API_BASE, MAX_TALE_DOCUMENT_BYTES, PUBLIC_MEDIA_BASE, SDK_BASE, type Health, type User } from '@taleart/contract';
 import openapiDocument from '@taleart/contract/openapi.json';
 import express from 'express';
-import type { PasskeyVerifier } from '@taleart/server-access';
+import { MemoryLimiterStore, type LimiterStore, type PasskeyVerifier } from '@taleart/server-access';
 import type { MediaStorage } from '@taleart/server-storage';
 import type { FrameTypeRegistry } from '@taleart/server-zones';
 import type { Pool } from 'pg';
@@ -60,6 +60,11 @@ export interface AppAuth {
   dashboardOrigin?: string;
   /** Failed API token attempts allowed per address; the default when left out, off when null. */
   tokenGuessLimit?: RateLimitOptions | null;
+  /**
+   * Where the credential limiters (password sign-in, API token failures, provider flows) count failures (spine AD-21).
+   * The in-memory store when left out; one store serves all of them.
+   */
+  limiterStore?: LimiterStore;
   /** The key that encrypts provider secrets (TALEART_SECRET_KEY), or null when missing or invalid. */
   secretKey?: Buffer | null;
   /** Whether an OpenID Connect issuer may be http on localhost. Defaults to true unless NODE_ENV is production. */
@@ -119,6 +124,7 @@ export function createApp(
   mcp: McpOptions = {},
 ): express.Express {
   const publicApiUrl = urls.publicApiUrl ?? 'http://localhost:3333';
+  const limiterStore = auth.limiterStore ?? new MemoryLimiterStore();
   const sdkFiles = { ...defaultSdkFiles(__dirname), ...sdk };
   // The current SDK build and the last ones it served, kept for pinned URLs (story 8.21). Read once
   // now, so the build this API starts with is kept even if no page asks for it before the next one.
@@ -198,6 +204,7 @@ export function createApp(
       secretKey: auth.secretKey ?? null,
       allowHttpIssuer: auth.allowHttpIssuer ?? process.env['NODE_ENV'] !== 'production',
       passwordAddressLimit: auth.passwordAddressLimit,
+      limiterStore,
       setupPasswordAllowed: auth.setupPassword === true,
       onSetup: auth.onSetup,
     }),
@@ -214,6 +221,7 @@ export function createApp(
       allowHttpIssuer: auth.allowHttpIssuer ?? process.env['NODE_ENV'] !== 'production',
       presetIssuers: auth.presetIssuers,
       flowAddressLimit: auth.providerFlowLimit,
+      limiterStore,
     }),
   );
   // The users of the install for the Users page: an admin's session only. Ahead of the caller check, so a
@@ -222,7 +230,7 @@ export function createApp(
   // Every other route, media included, needs a signed-in session or an API token acting as its user
   // (AD-9, epic developer experience 10.1), and each checks the caller's access to the project it
   // touches (AD-4), narrowed to the token's projects.
-  v1.use(requireCaller(pool, { tokenGuessLimit: auth.tokenGuessLimit }));
+  v1.use(requireCaller(pool, { tokenGuessLimit: auth.tokenGuessLimit, limiterStore }));
   // The MCP server (TALEART_MCP, on by default): the Management API's operations as tools, over SSE, for a
   // token only. With the kill switch off it is not mounted, so its paths answer 404 like any unknown path.
   if (mcp.enabled !== false) v1.use(MCP_PATH, mcpRouter(openapiDocument, mcp));

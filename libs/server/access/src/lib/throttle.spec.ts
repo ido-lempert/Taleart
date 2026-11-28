@@ -1,3 +1,5 @@
+import { describe, expect, it } from 'vitest';
+import { LimiterUnavailableError, type LimiterStore } from './limiterStore';
 import { PasswordThrottle, passwordWaitMs, PASSWORD_WAIT_MAX_MS } from './throttle';
 
 describe('password throttle', () => {
@@ -11,47 +13,77 @@ describe('password throttle', () => {
     expect(passwordWaitMs(50)).toBe(PASSWORD_WAIT_MAX_MS);
   });
 
-  it('waits after the fifth failure and not before', () => {
+  it('waits after the fifth failure and not before', async () => {
     let t = 1_000_000;
     const throttle = new PasswordThrottle(() => t);
-    for (let i = 0; i < 4; i++) throttle.failed('ada');
-    expect(throttle.waitMs('ada')).toBe(0);
-    throttle.failed('ada');
-    expect(throttle.waitMs('ada')).toBe(30_000);
+    for (let i = 0; i < 4; i++) await throttle.failed('ada');
+    expect(await throttle.waitMs('ada')).toBe(0);
+    await throttle.failed('ada');
+    expect(await throttle.waitMs('ada')).toBe(30_000);
     t += 29_999;
-    expect(throttle.waitMs('ada')).toBe(1);
+    expect(await throttle.waitMs('ada')).toBe(1);
     t += 1;
-    expect(throttle.waitMs('ada')).toBe(0);
+    expect(await throttle.waitMs('ada')).toBe(0);
   });
 
-  it('counts each username on its own', () => {
+  it('counts each username on its own', async () => {
     const throttle = new PasswordThrottle(() => 0);
-    for (let i = 0; i < 5; i++) throttle.failed('ada');
-    expect(throttle.waitMs('ada')).toBeGreaterThan(0);
-    expect(throttle.waitMs('grace')).toBe(0);
+    for (let i = 0; i < 5; i++) await throttle.failed('ada');
+    expect(await throttle.waitMs('ada')).toBeGreaterThan(0);
+    expect(await throttle.waitMs('grace')).toBe(0);
   });
 
-  it('clears a username after a success', () => {
-    const throttle = new PasswordThrottle(() => 0);
-    for (let i = 0; i < 6; i++) throttle.failed('ada');
-    throttle.succeeded('ada');
-    expect(throttle.waitMs('ada')).toBe(0);
+  it('writes nothing for an attempt that does not fail, so a success does not clear earlier failures', async () => {
+    const writes: string[] = [];
+    const store: LimiterStore = {
+      get: () => Promise.resolve(null),
+      recordFailure: (limiter, key) => {
+        writes.push(`${limiter}:${key}`);
+        return Promise.resolve({ count: 1, expiresAt: 1 });
+      },
+    };
+    const throttle = new PasswordThrottle(() => 0, store);
+    const release = await throttle.begin('ada');
+    release();
+    expect(await throttle.waitMs('ada')).toBe(0);
+    expect(writes).toEqual([]);
+    await throttle.failed('ada');
+    expect(writes).toEqual(['password:ada']);
   });
 
-  it('keeps a username that is waiting when other names fill the map', () => {
-    const throttle = new PasswordThrottle(() => 0);
-    for (let i = 0; i < 5; i++) throttle.failed('victim');
-    for (let i = 0; i < 10_000; i++) throttle.failed(`filler-${i}`);
-    expect(throttle.waitMs('victim')).toBeGreaterThan(0);
-  });
-
-  it('forgets failures after an hour without a new one', () => {
+  it('keeps earlier failures after a success: they end an hour after the last one', async () => {
     let t = 0;
     const throttle = new PasswordThrottle(() => t);
-    for (let i = 0; i < 9; i++) throttle.failed('ada');
+    for (let i = 0; i < 6; i++) await throttle.failed('ada');
+    expect(await throttle.waitMs('ada')).toBeGreaterThan(0);
     t += 60 * 60_000;
-    expect(throttle.waitMs('ada')).toBe(0);
-    throttle.failed('ada');
-    expect(throttle.waitMs('ada')).toBe(0);
+    expect(await throttle.waitMs('ada')).toBe(0);
+  });
+
+  it('keeps a username that is waiting when other names fill the store', async () => {
+    const throttle = new PasswordThrottle(() => 0);
+    for (let i = 0; i < 5; i++) await throttle.failed('victim');
+    for (let i = 0; i < 60_000; i++) await throttle.failed(`filler-${i}`);
+    expect(await throttle.waitMs('victim')).toBeGreaterThan(0);
+  });
+
+  it('forgets failures after an hour without a new one', async () => {
+    let t = 0;
+    const throttle = new PasswordThrottle(() => t);
+    for (let i = 0; i < 9; i++) await throttle.failed('ada');
+    t += 60 * 60_000;
+    expect(await throttle.waitMs('ada')).toBe(0);
+    await throttle.failed('ada');
+    expect(await throttle.waitMs('ada')).toBe(0);
+  });
+
+  it('fails closed when the store fails', async () => {
+    const broken: LimiterStore = {
+      get: () => Promise.reject(new Error('down')),
+      recordFailure: () => Promise.reject(new Error('down')),
+    };
+    const throttle = new PasswordThrottle(() => 0, broken);
+    await expect(throttle.begin('ada')).rejects.toBeInstanceOf(LimiterUnavailableError);
+    await expect(throttle.failed('ada')).rejects.toBeInstanceOf(LimiterUnavailableError);
   });
 });

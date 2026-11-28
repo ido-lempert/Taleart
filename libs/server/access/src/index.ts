@@ -107,6 +107,15 @@ export {
 export { hashPassword, verifyPassword, checkPassword, normalizeUsername } from './lib/passwords';
 export { PasswordThrottle, passwordWaitMs } from './lib/throttle';
 export {
+  FailureLimiter,
+  LimiterUnavailableError,
+  MemoryLimiterStore,
+  type CounterState,
+  type FailureRule,
+  type LimiterAttempt,
+  type LimiterStore,
+} from './lib/limiterStore';
+export {
   setupWithPassword,
   redeemInvitationWithPassword,
   signInWithPassword,

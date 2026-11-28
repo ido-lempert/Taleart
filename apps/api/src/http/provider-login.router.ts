@@ -3,14 +3,18 @@ import {
   CHALLENGE_TTL_MS,
   checkProviderSlug,
   completeProviderLogin,
+  FailureLimiter,
   findSessionUser,
   hashSessionToken,
   InputInvalidError,
+  MemoryLimiterStore,
   ProviderAuthError,
   recordProviderCallback,
   startProviderLogin,
   testProvider,
   OAUTH_TTL_MS,
+  type LimiterAttempt,
+  type LimiterStore,
   type ProviderFlow,
   type ProviderContext,
 } from '@taleart/server-access';
@@ -18,10 +22,17 @@ import express, { Router, type Request, type Response } from 'express';
 import type { Pool } from 'pg';
 import { readCookie, setCookie } from './cookies';
 import { HttpError, errorBody } from './errors';
-import { Buckets, RATE_LIMIT_MAX_CLIENTS, rateLimitClient, type RateLimitOptions } from './rate-limit';
+import { failureRuleOf, rateLimitClient, type RateLimitOptions } from './rate-limit';
 
-/** Provider starts and callbacks per address (spec: rate limit per IP): a burst of 20, then 20 a minute. */
+/**
+ * Provider flows per address (spec: rate limit per IP): 20 counted flow requests per window of a minute, in the limiter
+ * store (spine AD-21). A start counts, since it creates a flow; a callback counts only when it is refused, so a sign-in
+ * that completes writes nothing.
+ */
 const PROVIDER_FLOW_ADDRESS_LIMIT: RateLimitOptions = { burst: 20, perSecond: 20 / 60 };
+
+// The attempt of a request with no limit: nothing to count.
+const NO_LIMIT: LimiterAttempt = { over: false, retryAfterSeconds: 1, fail: () => Promise.resolve(), release: () => undefined };
 
 /** The most bytes a form-posted callback may be (Apple's form_post carries the code, state and ID token). */
 const CALLBACK_FORM_LIMIT = '16kb';
@@ -40,8 +51,10 @@ export interface ProviderLoginOptions {
   allowHttpIssuer: boolean;
   /** Test-only issuers for the Google and Apple presets (see ProviderContext). */
   presetIssuers?: ProviderContext['presetIssuers'];
-  /** Provider starts and callbacks per address; null turns the limit off. */
+  /** Provider starts and refused callbacks per address; null turns the limit off. */
   flowAddressLimit?: RateLimitOptions | null;
+  /** Where the limit counts; the in-memory store when left out. */
+  limiterStore?: LimiterStore;
 }
 
 // The redirect a flow ends with: the dashboard, with the short code of a refusal when there is one. A sign-in that waits
@@ -86,10 +99,10 @@ export function providerLoginRouter(pool: Pool, options: ProviderLoginOptions): 
     allowHttpIssuer: options.allowHttpIssuer,
     presetIssuers: options.presetIssuers,
   };
-  const limit = options.flowAddressLimit === null ? null : new Buckets(
-    options.flowAddressLimit ?? PROVIDER_FLOW_ADDRESS_LIMIT,
-    RATE_LIMIT_MAX_CLIENTS,
-    Date.now(),
+  const limit = options.flowAddressLimit === null ? null : new FailureLimiter(
+    options.limiterStore ?? new MemoryLimiterStore(),
+    'provider-flow',
+    failureRuleOf(options.flowAddressLimit ?? PROVIDER_FLOW_ADDRESS_LIMIT),
   );
   const oauthPath = '/api/v1/auth';
   const setOauthCookie = (res: Response, id: string) =>
@@ -97,18 +110,19 @@ export function providerLoginRouter(pool: Pool, options: ProviderLoginOptions): 
   const clearOauthCookie = (res: Response) =>
     setCookie(res, OAUTH_COOKIE, '', { maxAge: 0, path: oauthPath, secure: options.secureCookies, sameSite: 'Lax' });
 
-  // One request from this address, or a 429 answered here (and false).
-  const admit = (req: Request, res: Response): boolean => {
-    if (!limit) return true;
-    const bucket = limit.get(rateLimitClient(req.ip ?? req.socket.remoteAddress), Date.now());
-    if (bucket.tokens < 1) {
-      res.setHeader('Retry-After', String(limit.wait(bucket)));
+  // One flow request from this address, or a 429 answered here (and null). The attempt is held until `release`; `fail`
+  // counts it. The caller always releases it.
+  const admit = async (req: Request, res: Response): Promise<LimiterAttempt | null> => {
+    if (!limit) return NO_LIMIT;
+    const attempt = await limit.begin(rateLimitClient(req.ip ?? req.socket.remoteAddress));
+    if (attempt.over) {
+      attempt.release();
+      res.setHeader('Retry-After', String(attempt.retryAfterSeconds));
       noStoreHeader(res);
       res.status(429).json(errorBody(ErrorCodes.rateLimited, 'Too many sign-in attempts. Try again later.'));
-      return false;
+      return null;
     }
-    bucket.tokens -= 1;
-    return true;
+    return attempt;
   };
 
   const setSession = (res: Response, token: string, expiresAt: Date) =>
@@ -143,8 +157,14 @@ export function providerLoginRouter(pool: Pool, options: ProviderLoginOptions): 
   router.get('/providers/:slug/start', async (req, res, next) => {
     const wantsJson = req.query['format'] === 'json';
     noStoreHeader(res);
-    if (!admit(req, res)) return;
+    const attempt = await admit(req, res).catch((err: unknown) => {
+      next(err);
+      return null;
+    });
+    if (!attempt) return;
     try {
+      // A start creates a flow whatever follows, so it always counts.
+      await attempt.fail();
       const slug = checkProviderSlug(req.params['slug']);
       const flow = await flowFrom(req);
       const started = await startProviderLogin(pool, ctx, slug, flow);
@@ -163,6 +183,8 @@ export function providerLoginRouter(pool: Pool, options: ProviderLoginOptions): 
       }
       clearOauthCookie(res);
       res.redirect(302, dashboardUrl(options.dashboardOrigin, code));
+    } finally {
+      attempt.release();
     }
   });
 
@@ -173,7 +195,11 @@ export function providerLoginRouter(pool: Pool, options: ProviderLoginOptions): 
   router.get('/callback/:slug', async (req, res, next) => {
     noStoreHeader(res);
     clearOauthCookie(res);
-    if (!admit(req, res)) return;
+    const attempt = await admit(req, res).catch((err: unknown) => {
+      next(err);
+      return null;
+    });
+    if (!attempt) return;
     const query = req.query as Record<string, unknown>;
     const resume = text(query['resume']) === '1';
     try {
@@ -207,7 +233,16 @@ export function providerLoginRouter(pool: Pool, options: ProviderLoginOptions): 
         next(err);
         return;
       }
+      // A refused callback counts; a completed one wrote nothing.
+      try {
+        await attempt.fail();
+      } catch (limiterErr) {
+        next(limiterErr);
+        return;
+      }
       res.redirect(302, dashboardUrl(options.dashboardOrigin, code));
+    } finally {
+      attempt.release();
     }
   });
 
@@ -233,7 +268,11 @@ export function providerLoginRouter(pool: Pool, options: ProviderLoginOptions): 
     },
     async (req, res, next) => {
       noStoreHeader(res);
-      if (!admit(req, res)) return;
+      const attempt = await admit(req, res).catch((err: unknown) => {
+        next(err);
+        return null;
+      });
+      if (!attempt) return;
       const body = (req.body ?? {}) as Record<string, unknown>;
       try {
         const slug = checkProviderSlug(req.params['slug']);
@@ -254,7 +293,15 @@ export function providerLoginRouter(pool: Pool, options: ProviderLoginOptions): 
           next(err);
           return;
         }
+        try {
+          await attempt.fail();
+        } catch (limiterErr) {
+          next(limiterErr);
+          return;
+        }
         res.redirect(303, dashboardUrl(options.dashboardOrigin, refusal));
+      } finally {
+        attempt.release();
       }
     },
   );

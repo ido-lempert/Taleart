@@ -33,6 +33,9 @@ import {
   findSessionUser,
   issuePasswordReset,
   listProviders,
+  FailureLimiter,
+  LimiterUnavailableError,
+  MemoryLimiterStore,
   PasswordThrottle,
   previewPasswordReset,
   redeemInvitationWithPassword,
@@ -51,6 +54,7 @@ import {
   SignInThrottledError,
   totpEnrolled,
   turnOffTotp,
+  type LimiterStore,
   type NewSession,
   type ProviderContext,
 } from '@taleart/server-access';
@@ -59,7 +63,7 @@ import type { Pool } from 'pg';
 import { requireAdmin } from './authorize';
 import { readCookie, setCookie } from './cookies';
 import { HttpError, errorBody } from './errors';
-import { Buckets, RATE_LIMIT_MAX_CLIENTS, rateLimitClient, type RateLimitOptions } from './rate-limit';
+import { failureRuleOf, rateLimitClient, type RateLimitOptions } from './rate-limit';
 import { requiredString } from './validation';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -69,8 +73,8 @@ const CHALLENGE_PATH = '/api/v1/auth';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * Password sign-in per address (spec: rate limit per IP, reusing the existing limiter): a burst of 10
- * attempts, then 10 a minute. Every attempt takes one, whether or not it succeeds.
+ * Password sign-in per address (spec: rate limit per IP): 10 failed attempts per window of a minute, counted in the
+ * limiter store (spine AD-21). A refused attempt counts; a successful one writes nothing.
  */
 const PASSWORD_SIGN_IN_ADDRESS_LIMIT: RateLimitOptions = { burst: 10, perSecond: 10 / 60 };
 
@@ -86,8 +90,10 @@ export interface SignInMethodsOptions {
   secretKey: Buffer | null;
   /** True outside production: an OpenID Connect issuer may then be http on localhost. */
   allowHttpIssuer: boolean;
-  /** Password sign-in attempts per address; null turns that limit off. */
+  /** Failed password sign-in attempts per address; null turns that limit off. */
   passwordAddressLimit?: RateLimitOptions | null;
+  /** Where the credential limiters count failures; the in-memory store when left out. */
+  limiterStore?: LimiterStore;
   /** True when the server runs with TALEART_SETUP_PASSWORD=true: the first admin may set up with a password. */
   setupPasswordAllowed: boolean;
   /** Called with the first admin once password setup has created them; see the auth router. */
@@ -178,11 +184,12 @@ function noStore(res: Response): void {
  */
 export function signInMethodsRouter(pool: Pool, options: SignInMethodsOptions): Router {
   const router = Router();
-  const throttle = new PasswordThrottle();
-  const addressLimit = options.passwordAddressLimit === null ? null : new Buckets(
-    options.passwordAddressLimit ?? PASSWORD_SIGN_IN_ADDRESS_LIMIT,
-    RATE_LIMIT_MAX_CLIENTS,
-    Date.now(),
+  const limiterStore = options.limiterStore ?? new MemoryLimiterStore();
+  const throttle = new PasswordThrottle(Date.now, limiterStore);
+  const addressLimit = options.passwordAddressLimit === null ? null : new FailureLimiter(
+    limiterStore,
+    'sign-in-address',
+    failureRuleOf(options.passwordAddressLimit ?? PASSWORD_SIGN_IN_ADDRESS_LIMIT),
   );
   const providerContext: ProviderContext = {
     secretKey: options.secretKey,
@@ -205,19 +212,31 @@ export function signInMethodsRouter(pool: Pool, options: SignInMethodsOptions): 
   const admin: RequestHandler[] = [sessionUser, requireAdmin];
   const userOf = (res: Response): User => res.locals['user'] as User;
 
-  // Takes one of the address's sign-in attempts; answers 429 and returns false once they are spent. Password sign-in and
-  // the code step share it, so guessing codes across many sign-ins is bounded too.
-  const takeAddressAttempt = (req: Request, res: Response): boolean => {
-    if (!addressLimit) return true;
-    const bucket = addressLimit.get(rateLimitClient(req.ip ?? req.socket.remoteAddress), Date.now());
-    if (bucket.tokens < 1) {
-      res.setHeader('Retry-After', String(addressLimit.wait(bucket)));
-      noStore(res);
-      res.status(429).json(errorBody(ErrorCodes.rateLimited, 'Too many sign-in attempts. Try again later.'));
-      return false;
+  // Runs one sign-in attempt under the address's allowance of failures: answers 429 once they are spent, without running
+  // it. A refusal counts as a failure of the address; a success writes nothing. Password sign-in and the code step
+  // share it, so guessing codes across many sign-ins is bounded too.
+  const underAddressLimit = async (req: Request, res: Response, run: () => Promise<void>): Promise<void> => {
+    if (!addressLimit) {
+      await run();
+      return;
     }
-    bucket.tokens -= 1;
-    return true;
+    const attempt = await addressLimit.begin(rateLimitClient(req.ip ?? req.socket.remoteAddress));
+    try {
+      if (attempt.over) {
+        res.setHeader('Retry-After', String(attempt.retryAfterSeconds));
+        noStore(res);
+        res.status(429).json(errorBody(ErrorCodes.rateLimited, 'Too many sign-in attempts. Try again later.'));
+        return;
+      }
+      try {
+        await run();
+      } catch (err) {
+        if (!(err instanceof LimiterUnavailableError)) await attempt.fail();
+        throw err;
+      }
+    } finally {
+      attempt.release();
+    }
   };
 
   // Username and password sign-in, after the address's allowance (429 once it is spent). A user with an authenticator app
@@ -227,26 +246,27 @@ export function signInMethodsRouter(pool: Pool, options: SignInMethodsOptions): 
       const body = bodyObject(req.body);
       const username = textField(body, 'username', true) as string;
       const password = textField(body, 'password', true) as string;
-      if (!takeAddressAttempt(req, res)) return;
-      const result = await signInWithPassword(pool, throttle, { username, password });
-      if ('secondStep' in result) {
-        setChallenge(res, result.secondStep.id, options.secureCookies);
-        noStore(res);
-        const required: SecondStepRequired = { secondStepRequired: true };
-        res.json(required);
-        return;
-      }
-      if ('enrolment' in result) {
-        // Required two-factor mode and no app yet: the challenge cookie leads to the enrolment steps.
-        setChallenge(res, result.enrolment.id, options.secureCookies);
-        noStore(res);
-        const required: EnrolmentRequired = { enrolmentRequired: true };
-        res.json(required);
-        return;
-      }
-      setSession(res, result.session, options.secureCookies);
-      const payload: SignedIn = { user: result.user };
-      res.json(payload);
+      await underAddressLimit(req, res, async () => {
+        const result = await signInWithPassword(pool, throttle, { username, password });
+        if ('secondStep' in result) {
+          setChallenge(res, result.secondStep.id, options.secureCookies);
+          noStore(res);
+          const required: SecondStepRequired = { secondStepRequired: true };
+          res.json(required);
+          return;
+        }
+        if ('enrolment' in result) {
+          // Required two-factor mode and no app yet: the challenge cookie leads to the enrolment steps.
+          setChallenge(res, result.enrolment.id, options.secureCookies);
+          noStore(res);
+          const required: EnrolmentRequired = { enrolmentRequired: true };
+          res.json(required);
+          return;
+        }
+        setSession(res, result.session, options.secureCookies);
+        const payload: SignedIn = { user: result.user };
+        res.json(payload);
+      });
     } catch (err) {
       throttleRetryAfter(res, err);
       next(err);
@@ -258,13 +278,14 @@ export function signInMethodsRouter(pool: Pool, options: SignInMethodsOptions): 
   router.post('/second-step', async (req, res, next) => {
     try {
       const code = codeField(req.body);
-      if (!takeAddressAttempt(req, res)) return;
-      const signedIn = await finishSecondStep(pool, options.secretKey, throttle, readCookie(req, CHALLENGE_COOKIE), code);
-      clearChallenge(res, options.secureCookies);
-      setSession(res, signedIn.session, options.secureCookies);
-      noStore(res);
-      const payload: SignedIn = { user: signedIn.user };
-      res.json(payload);
+      await underAddressLimit(req, res, async () => {
+        const signedIn = await finishSecondStep(pool, options.secretKey, throttle, readCookie(req, CHALLENGE_COOKIE), code);
+        clearChallenge(res, options.secureCookies);
+        setSession(res, signedIn.session, options.secureCookies);
+        noStore(res);
+        const payload: SignedIn = { user: signedIn.user };
+        res.json(payload);
+      });
     } catch (err) {
       throttleRetryAfter(res, err);
       next(err);
@@ -276,11 +297,12 @@ export function signInMethodsRouter(pool: Pool, options: SignInMethodsOptions): 
   // codes. No session is needed; a wrong code counts toward the same five attempts as the second step.
   router.post('/enrol/start', async (req, res, next) => {
     try {
-      if (!takeAddressAttempt(req, res)) return;
-      const started = await startEnrolStep(pool, options.secretKey, readCookie(req, CHALLENGE_COOKIE));
-      noStore(res);
-      const payload: TwoFactorEnrolment = { secret: started.secret, otpauthUri: started.otpauthUri };
-      res.json(payload);
+      await underAddressLimit(req, res, async () => {
+        const started = await startEnrolStep(pool, options.secretKey, readCookie(req, CHALLENGE_COOKIE));
+        noStore(res);
+        const payload: TwoFactorEnrolment = { secret: started.secret, otpauthUri: started.otpauthUri };
+        res.json(payload);
+      });
     } catch (err) {
       next(err);
     }
@@ -289,13 +311,14 @@ export function signInMethodsRouter(pool: Pool, options: SignInMethodsOptions): 
   router.post('/enrol/confirm', async (req, res, next) => {
     try {
       const code = codeField(req.body);
-      if (!takeAddressAttempt(req, res)) return;
-      const done = await finishEnrolStep(pool, options.secretKey, throttle, readCookie(req, CHALLENGE_COOKIE), code);
-      clearChallenge(res, options.secureCookies);
-      setSession(res, done.signedIn.session, options.secureCookies);
-      noStore(res);
-      const payload: EnrolConfirmResponse = { user: done.signedIn.user, recoveryCodes: done.recoveryCodes };
-      res.json(payload);
+      await underAddressLimit(req, res, async () => {
+        const done = await finishEnrolStep(pool, options.secretKey, throttle, readCookie(req, CHALLENGE_COOKIE), code);
+        clearChallenge(res, options.secureCookies);
+        setSession(res, done.signedIn.session, options.secureCookies);
+        noStore(res);
+        const payload: EnrolConfirmResponse = { user: done.signedIn.user, recoveryCodes: done.recoveryCodes };
+        res.json(payload);
+      });
     } catch (err) {
       throttleRetryAfter(res, err);
       next(err);
@@ -432,10 +455,11 @@ export function signInMethodsRouter(pool: Pool, options: SignInMethodsOptions): 
   router.delete('/account/two-factor', sessionUser, async (req, res, next) => {
     try {
       const code = codeField(req.body);
-      if (!takeAddressAttempt(req, res)) return;
-      await turnOffTotp(pool, options.secretKey, throttle, userOf(res).id, code);
-      noStore(res);
-      res.status(204).end();
+      await underAddressLimit(req, res, async () => {
+        await turnOffTotp(pool, options.secretKey, throttle, userOf(res).id, code);
+        noStore(res);
+        res.status(204).end();
+      });
     } catch (err) {
       throttleRetryAfter(res, err);
       next(err);

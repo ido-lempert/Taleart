@@ -1,5 +1,6 @@
 import { isIP, isIPv4 } from 'node:net';
 import { ErrorCodes } from '@taleart/contract';
+import type { FailureRule } from '@taleart/server-access';
 import type { RequestHandler } from 'express';
 import { errorBody } from './errors';
 
@@ -64,6 +65,16 @@ export function checkRateLimit(options: RateLimitOptions): RateLimitOptions {
     throw new Error('The Delivery API rate limit per second must be a number above 0');
   }
   return options;
+}
+
+/**
+ * The failure rule of a credential limiter set with {@link RateLimitOptions} (spine AD-21): `burst` failures per
+ * fixed window, as long as the old token bucket took to refill completely (`burst / perSecond`). Delivery and public
+ * read limits stay token buckets in process; only the credential limiters use this.
+ */
+export function failureRuleOf(options: RateLimitOptions): FailureRule {
+  const { burst, perSecond } = checkRateLimit(options);
+  return { max: burst, windowMs: Math.ceil((burst / perSecond) * 1000) };
 }
 
 // The eight 16-bit groups of an IPv6 address (no zone), or null when it is not one.

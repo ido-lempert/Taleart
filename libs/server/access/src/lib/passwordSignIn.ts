@@ -132,12 +132,24 @@ export async function signInWithPassword(
   input: { username: string; password: string },
 ): Promise<PasswordSignInResult> {
   const key = input.username.trim().toLowerCase();
-  const wait = throttle.waitMs(key);
-  if (wait > 0) throw new SignInThrottledError(Math.ceil(wait / 1000));
-  // Count the attempt before anything awaits, so concurrent guesses for this username see it.
-  // A success clears the count below; every refusal keeps it.
-  throttle.failed(key);
+  // The attempt is held, so overlapping guesses for this username see each other; only a refusal is counted as a
+  // failure, a success writes nothing.
+  const release = await throttle.begin(key);
+  try {
+    return await attemptPasswordSignIn(db, input, key);
+  } catch (err) {
+    if (err instanceof SignInFailedError) await throttle.failed(key);
+    throw err;
+  } finally {
+    release();
+  }
+}
 
+async function attemptPasswordSignIn(
+  db: Db,
+  input: { username: string; password: string },
+  key: string,
+): Promise<PasswordSignInResult> {
   const refuse = (): never => {
     throw new SignInFailedError();
   };
@@ -165,10 +177,10 @@ export async function signInWithPassword(
   }
   if (!(await verifyPassword(input.password, row.passwordHash))) return refuse();
 
-  // The password is right, so its failures end here; wrong codes count again from zero, and five wrong codes end the
-  // second step. A user with an authenticator app gets no session until the code is right. While the two-factor mode is
-  // required, a user without an app gets no session either, until they have set one up and confirmed a code.
-  throttle.succeeded(key);
+  // The password is right: nothing is written. Wrong codes count toward the same username's throttle, and five wrong
+  // codes end the second step. A user with an authenticator app gets no session until the code is right. While the
+  // two-factor mode is required, a user without an app gets no session either, until they have set one up and
+  // confirmed a code.
   if (await totpEnrolled(db, row.id)) return { secondStep: await beginSecondStep(db, row.id, key) };
   if (settings.twoFactorMode === 'required') return { enrolment: await beginEnrolStep(db, row.id, key) };
 
@@ -202,13 +214,12 @@ export async function setOwnPassword(
       throw new InputInvalidError('The username cannot be changed here');
     }
     username = current.username;
-    const wait = throttle.waitMs(username);
+    const wait = await throttle.waitMs(username);
     if (wait > 0) throw new SignInThrottledError(Math.ceil(wait / 1000));
     if (!(await verifyPassword(input.currentPassword, current.passwordHash))) {
-      throttle.failed(username);
+      await throttle.failed(username);
       throw new PasswordIncorrectError();
     }
-    throttle.succeeded(username);
   } else {
     username = normalizeUsername(input.username);
   }
