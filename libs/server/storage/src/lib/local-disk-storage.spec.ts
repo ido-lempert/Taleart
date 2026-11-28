@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { LocalDiskStorage } from './local-disk-storage';
 import { InvalidStorageKeyError } from './media-storage';
-import { describeStoragePortContract } from './storage-contract';
+import { describeStoragePortContract, streamOf } from './storage-contract';
 
 describeStoragePortContract('LocalDiskStorage', async () => {
   const root = mkdtempSync(join(tmpdir(), 'taleart-contract-'));
@@ -126,13 +126,13 @@ describe('LocalDiskStorage', () => {
     await storage.put('tales/big.bin', big);
     const whole = await storage.getStream('tales/big.bin');
     const parts: Buffer[] = [];
-    for await (const part of whole!.stream) parts.push(part as Buffer);
+    for await (const part of streamOf(whole)) parts.push(part as Buffer);
     expect(Buffer.concat(parts).equals(big)).toBe(true);
     const ranged = await storage.getStream('tales/big.bin', { start: 1_000_000, end: 4_000_000 });
     const got: Buffer[] = [];
-    for await (const part of ranged!.stream) got.push(part as Buffer);
+    for await (const part of streamOf(ranged)) got.push(part as Buffer);
     expect(Buffer.concat(got).equals(big.subarray(1_000_000, 4_000_001))).toBe(true);
-    ranged!.stream.destroy();
+    streamOf(ranged).destroy();
   });
 
   it('skips temporary files and unusable names when listing', async () => {

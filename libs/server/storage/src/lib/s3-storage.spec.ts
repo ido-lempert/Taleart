@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { S3Storage } from './s3-storage';
-import { describeStoragePortContract } from './storage-contract';
+import { describeStoragePortContract, streamOf } from './storage-contract';
 
 // The S3 adapter against a real S3-compatible store (AD-18). Without S3_TEST_ENDPOINT the suite is skipped:
 //   eval "$(libs/server/storage/test-backend/start.sh)"   # Garage in Docker, prints the variables below
@@ -63,7 +63,7 @@ suite(endpoint ? 'S3Storage against ' + endpoint : 'S3Storage (skipped: set S3_T
       const ranged = await storage.getStream('tales/big.bin', { start: 6_000_000, end: 7_000_000 });
       expect(ranged).toMatchObject({ size: big.length, start: 6_000_000, end: 7_000_000 });
       const parts: Buffer[] = [];
-      for await (const part of ranged!.stream) parts.push(part as Buffer);
+      for await (const part of streamOf(ranged)) parts.push(part as Buffer);
       expect(Buffer.concat(parts).equals(big.subarray(6_000_000, 7_000_001))).toBe(true);
       expect((await storage.get('tales/big.bin'))?.equals(big)).toBe(true);
     }, 60_000);

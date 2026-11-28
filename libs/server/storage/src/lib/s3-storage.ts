@@ -11,6 +11,7 @@ import {
 import { Upload } from '@aws-sdk/lib-storage';
 import { Readable } from 'node:stream';
 import {
+  InvalidStorageKeyError,
   InvalidStorageRangeError,
   type ByteRange,
   type MediaStorage,
@@ -42,6 +43,9 @@ export function s3ClientConfig(config: S3StorageConfig): S3ClientConfig {
   }
   return settings;
 }
+
+/** S3 refuses an object key longer than this many UTF-8 bytes (prefix included) with an error of its own. */
+const MAX_OBJECT_KEY_BYTES = 1024;
 
 const statusOf = (err: unknown): number | undefined => (err as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode;
 // A missing key only: NoSuchBucket is also a 404 and must surface as the error it is.
@@ -76,13 +80,19 @@ export class S3Storage implements MediaStorage {
     this.prefix = folder === '' ? '' : `${folder}/`;
   }
 
-  async put(key: string, data: Buffer): Promise<void> {
+  // Plain-segment keys only, and short enough for S3: a key the store would refuse is this adapter's own InvalidStorageKeyError.
+  private checked(key: string): string {
     assertStorageKey(key);
-    await this.client.send(new PutObjectCommand({ Bucket: this.bucket, Key: this.prefix + key, Body: data }));
+    if (Buffer.byteLength(this.prefix + key) > MAX_OBJECT_KEY_BYTES) throw new InvalidStorageKeyError(key);
+    return this.prefix + key;
+  }
+
+  async put(key: string, data: Buffer): Promise<void> {
+    await this.client.send(new PutObjectCommand({ Bucket: this.bucket, Key: this.checked(key), Body: data }));
   }
 
   async putStream(key: string, chunks: AsyncIterable<Uint8Array>): Promise<void> {
-    assertStorageKey(key);
+    const objectKey = this.checked(key);
     // The source's own error is what the caller gets, whatever the SDK wraps it in.
     let failure: { error: unknown } | null = null;
     async function* watched(): AsyncGenerator<Uint8Array> {
@@ -95,7 +105,7 @@ export class S3Storage implements MediaStorage {
     }
     const upload = new Upload({
       client: this.client,
-      params: { Bucket: this.bucket, Key: this.prefix + key, Body: Readable.from(watched(), { objectMode: false }) },
+      params: { Bucket: this.bucket, Key: objectKey, Body: Readable.from(watched(), { objectMode: false }) },
       leavePartsOnError: false,
     });
     try {
@@ -106,7 +116,6 @@ export class S3Storage implements MediaStorage {
   }
 
   async get(key: string): Promise<Buffer | null> {
-    assertStorageKey(key);
     const got = await this.open(key);
     if (!got) return null;
     const parts: Buffer[] = [];
@@ -115,14 +124,13 @@ export class S3Storage implements MediaStorage {
   }
 
   async delete(key: string): Promise<void> {
-    assertStorageKey(key);
-    await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: this.prefix + key }));
+    await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: this.checked(key) }));
   }
 
   async stat(key: string): Promise<StoredObjectInfo | null> {
-    assertStorageKey(key);
+    const objectKey = this.checked(key);
     try {
-      const head = await this.client.send(new HeadObjectCommand({ Bucket: this.bucket, Key: this.prefix + key }));
+      const head = await this.client.send(new HeadObjectCommand({ Bucket: this.bucket, Key: objectKey }));
       return { size: head.ContentLength ?? 0, modifiedAt: head.LastModified ?? new Date(0), validator: head.ETag ?? '' };
     } catch (err) {
       if (isMissing(err)) return null;
@@ -131,7 +139,7 @@ export class S3Storage implements MediaStorage {
   }
 
   async getStream(key: string, range?: ByteRange): Promise<StoredStream | null> {
-    assertStorageKey(key);
+    this.checked(key);
     if (range) {
       const { start, end } = range;
       if (!Number.isSafeInteger(start) || start < 0 || (end !== undefined && (!Number.isSafeInteger(end) || end < start))) {
@@ -161,18 +169,26 @@ export class S3Storage implements MediaStorage {
   async deleteByPrefix(prefix: string): Promise<number> {
     const entries = await this.listByPrefix(prefix);
     let removed = 0;
-    // DeleteObjects takes at most 1000 keys per call.
+    // DeleteObjects takes at most 1000 keys per call. A failure after earlier batches names how many were removed.
+    const failed = (reason: string, cause?: unknown): Error =>
+      Object.assign(new Error(removed > 0 ? `${reason} (${removed} object(s) were removed before it)` : reason), { removed, cause });
     for (let at = 0; at < entries.length; at += 1000) {
       const batch = entries.slice(at, at + 1000);
-      const result = await this.client.send(
-        new DeleteObjectsCommand({
-          Bucket: this.bucket,
-          Delete: { Objects: batch.map((entry) => ({ Key: this.prefix + entry.key })), Quiet: false },
-        }),
-      );
+      let result;
+      try {
+        result = await this.client.send(
+          new DeleteObjectsCommand({
+            Bucket: this.bucket,
+            Delete: { Objects: batch.map((entry) => ({ Key: this.prefix + entry.key })), Quiet: false },
+          }),
+        );
+      } catch (err) {
+        throw removed > 0 ? failed(err instanceof Error ? err.message : String(err), err) : err;
+      }
       if (result.Errors?.length) {
         const first = result.Errors[0];
-        throw new Error(`S3 could not delete ${result.Errors.length} object(s), such as ${first.Key}: ${first.Code} ${first.Message ?? ''}`.trim());
+        removed += batch.length - result.Errors.length;
+        throw failed(`S3 could not delete ${result.Errors.length} object(s), such as ${first.Key}: ${first.Code} ${first.Message ?? ''}`.trim());
       }
       removed += batch.length;
     }
@@ -181,12 +197,13 @@ export class S3Storage implements MediaStorage {
 
   // GetObject as a stream; null for a missing key, InvalidStorageRangeError when S3 refuses the range (416).
   private async open(key: string, range?: ByteRange): Promise<StoredStream | null> {
+    const objectKey = this.checked(key);
     let res;
     try {
       res = await this.client.send(
         new GetObjectCommand({
           Bucket: this.bucket,
-          Key: this.prefix + key,
+          Key: objectKey,
           Range: range ? `bytes=${range.start}-${range.end ?? ''}` : undefined,
         }),
       );

@@ -1,4 +1,10 @@
-import { InvalidStorageKeyError, InvalidStorageRangeError, type MediaStorage } from './media-storage';
+import { InvalidStorageKeyError, InvalidStorageRangeError, type MediaStorage, type StoredStream } from './media-storage';
+
+/** The stream of a read that must have found its key; a missing one fails the test with a message, not a TypeError. */
+export function streamOf(got: StoredStream | null): StoredStream['stream'] {
+  if (!got) throw new Error('expected the key to be stored');
+  return got.stream;
+}
 
 async function read(stream: AsyncIterable<Uint8Array>): Promise<Buffer> {
   const parts: Buffer[] = [];
@@ -75,20 +81,20 @@ export function describeStoragePortContract(
       await storage.put('tales/a.bin', Buffer.from('0123456789'));
       const got = await storage.getStream('tales/a.bin');
       expect(got).toMatchObject({ size: 10, start: 0, end: 9 });
-      expect((await read(got!.stream)).toString()).toBe('0123456789');
+      expect((await read(streamOf(got))).toString()).toBe('0123456789');
     });
 
     it('streams a range, clamping an end past the size', async () => {
       await storage.put('tales/a.bin', Buffer.from('0123456789'));
       const inner = await storage.getStream('tales/a.bin', { start: 2, end: 4 });
       expect(inner).toMatchObject({ size: 10, start: 2, end: 4 });
-      expect((await read(inner!.stream)).toString()).toBe('234');
+      expect((await read(streamOf(inner))).toString()).toBe('234');
       const open = await storage.getStream('tales/a.bin', { start: 3 });
       expect(open).toMatchObject({ start: 3, end: 9 });
-      expect((await read(open!.stream)).toString()).toBe('3456789');
+      expect((await read(streamOf(open))).toString()).toBe('3456789');
       const past = await storage.getStream('tales/a.bin', { start: 8, end: 500 });
       expect(past).toMatchObject({ start: 8, end: 9 });
-      expect((await read(past!.stream)).toString()).toBe('89');
+      expect((await read(streamOf(past))).toString()).toBe('89');
     });
 
     it('rejects a range that selects no bytes', async () => {
@@ -101,7 +107,7 @@ export function describeStoragePortContract(
       await storage.put('tales/empty.bin', Buffer.alloc(0));
       const got = await storage.getStream('tales/empty.bin');
       expect(got?.size).toBe(0);
-      expect((await read(got!.stream)).length).toBe(0);
+      expect((await read(streamOf(got))).length).toBe(0);
       await expect(storage.getStream('tales/empty.bin', { start: 0 })).rejects.toBeInstanceOf(InvalidStorageRangeError);
     });
 

@@ -45,6 +45,53 @@ describe('S3Storage keys', () => {
   });
 });
 
+describe('S3Storage limits', () => {
+  it('refuses a key over the 1024-byte object-key limit, prefix included, as an invalid key and before any request', async () => {
+    const client = { send: async () => Promise.reject(new Error('no request expected')) } as unknown as S3Client;
+    const storage = new S3Storage({ bucket: 'b', region: 'r', prefix: 'p' }, client);
+    await expect(storage.put(`tales/${'a'.repeat(1020)}.png`, Buffer.from('x'))).rejects.toMatchObject({ name: 'InvalidStorageKeyError' });
+    await expect(storage.stat(`${'a'.repeat(1023)}`)).rejects.toMatchObject({ name: 'InvalidStorageKeyError' });
+    await expect(storage.getStream(`${'a'.repeat(1023)}`)).rejects.toMatchObject({ name: 'InvalidStorageKeyError' });
+  });
+
+  it('accepts a key that fits the limit exactly', async () => {
+    const sent: string[] = [];
+    const client = { send: async (command: { input: { Key?: string } }) => void sent.push(command.input.Key ?? '') } as unknown as S3Client;
+    await new S3Storage({ bucket: 'b', region: 'r', prefix: 'p' }, client).put('a'.repeat(1022), Buffer.from('x'));
+    expect(sent[0]).toHaveLength(1024);
+  });
+
+  it('says how many objects were removed when a later batch of a delete-by-prefix fails', async () => {
+    const keys = Array.from({ length: 1500 }, (_, i) => ({ Key: `k${String(i).padStart(5, '0')}.png`, Size: 1 }));
+    let deletes = 0;
+    const client = {
+      send: async (command: { constructor: { name: string } }) => {
+        if (command.constructor.name === 'ListObjectsV2Command') return { Contents: keys };
+        deletes += 1;
+        if (deletes === 2) throw new Error('connection reset');
+        return {};
+      },
+    } as unknown as S3Client;
+    await expect(new S3Storage({ bucket: 'b', region: 'r' }, client).deleteByPrefix('')).rejects.toMatchObject({
+      message: expect.stringContaining('1000 object(s) were removed before it'),
+      removed: 1000,
+    });
+  });
+
+  it('counts the objects of a batch that S3 did delete when it reports errors for the rest', async () => {
+    const client = {
+      send: async (command: { constructor: { name: string } }) =>
+        command.constructor.name === 'ListObjectsV2Command'
+          ? { Contents: [{ Key: 'a.png', Size: 1 }, { Key: 'b.png', Size: 1 }] }
+          : { Errors: [{ Key: 'b.png', Code: 'AccessDenied' }] },
+    } as unknown as S3Client;
+    await expect(new S3Storage({ bucket: 'b', region: 'r' }, client).deleteByPrefix('')).rejects.toMatchObject({
+      message: expect.stringContaining('1 object(s) were removed before it'),
+      removed: 1,
+    });
+  });
+});
+
 describe('mediaStorageFromEnv', () => {
   it('is the disk under MEDIA_DIR when MEDIA_STORAGE is unset, empty or disk', async () => {
     for (const env of [{}, { MEDIA_STORAGE: '' }, { MEDIA_STORAGE: 'disk', MEDIA_DIR: '/tmp/x' }]) {
