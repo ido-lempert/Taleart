@@ -28,6 +28,8 @@ import {
   installInfo,
   sdkBuilds,
   sdkBuildsFromEnv,
+  sdkBuildsStoreFromEnv,
+  SDK_BUILDS_S3_PREFIX,
   servedFile,
   type ServedFile,
   testPageCsp,
@@ -828,5 +830,161 @@ describe('the install URLs and the test page CSP', () => {
     expect(testPageCsp('https://api.example.com/base/path')).toContain("connect-src 'self' https://api.example.com;");
     expect(testPageCsp('not a url')).toContain("connect-src 'self';");
     expect(testPageCsp("javascript:alert('x')")).toContain("connect-src 'self';");
+  });
+});
+
+describe('builds on a shared store under sdk-builds/ (the S3 layout, story: SDK builds on the storage port)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'taleart-sdk-shared-'));
+  const P = SDK_BUILDS_S3_PREFIX;
+  let store: LocalDiskStorage;
+  let said: string[];
+  const instance = (keep = 2) => sdkBuilds(store, keep, (msg) => said.push(msg), P);
+  const names = () => readdirSync(join(dir, 'sdk-builds')).sort();
+
+  beforeEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+    mkdirSync(dir, { recursive: true });
+    store = new LocalDiskStorage(dir);
+    said = [];
+  });
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  it('lets two instances over one store each read the build the other recorded', async () => {
+    const a = instance();
+    const b = instance();
+    const x = toServedFile(Buffer.from('build x'));
+    const y = toServedFile(Buffer.from('build yy'));
+    await a.record(x);
+    await b.record(y);
+    for (const side of [a, b]) {
+      expect((await side.read(x.hash))?.body.equals(x.body)).toBe(true);
+      expect((await side.read(y.hash))?.body.equals(y.body)).toBe(true);
+    }
+    expect(said).toEqual([]);
+  });
+
+  it('serves both builds, with the same hash and integrity, to a fresh instance with an empty cache', async () => {
+    const x = toServedFile(Buffer.from('build x'));
+    const y = toServedFile(Buffer.from('build yy'));
+    await instance().record(x);
+    await instance().record(y);
+    const restarted = instance();
+    for (const file of [x, y]) {
+      const read = await restarted.read(file.hash);
+      expect(read?.hash).toBe(file.hash);
+      expect(read?.integrity).toBe(file.integrity);
+    }
+  });
+
+  it('serves a pinned URL through two app instances over one store, one restarted fresh', async () => {
+    const bundleDir = join(dir, 'bundle');
+    mkdirSync(bundleDir, { recursive: true });
+    const bundleFile = join(bundleDir, 'taleart.js');
+    writeFileSync(bundleFile, 'export const build = "shared";\n');
+    const file = toServedFile(readFileSync(bundleFile));
+    const servers: Server[] = [];
+    const start = async (bundleFile: string): Promise<string> => {
+      const server = createApp(
+        unused as Pool,
+        unused as FrameTypeRegistry,
+        unused as MediaStorage,
+        { verifier: unused as PasskeyVerifier },
+        { publicApiUrl: 'https://api.example.com' },
+        undefined,
+        { rateLimit: null },
+        { bundleFile, builds: store, buildsPrefix: P, buildsKept: 2, warn: () => undefined, stableMs: 0 },
+      ).listen(0);
+      servers.push(server);
+      await new Promise<void>((resolve) => server.once('listening', () => resolve()));
+      return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    };
+    try {
+      const first = await start(bundleFile);
+      await fetch(`${first}/sdk/v1/taleart.js`);
+      await expect.poll(async () => (await store.listByPrefix(`${P}taleart.`)).length).toBeGreaterThan(0);
+      // The second instance starts with an empty local folder and a different, newer bundle: it reads the
+      // first instance's build from the store, with the same bytes (so the same SRI integrity).
+      const newerFile = join(bundleDir, 'newer.js');
+      writeFileSync(newerFile, 'export const build = "newer";\n');
+      const second = await start(newerFile);
+      expect((await fetch(`${second}/sdk/v1/taleart.js`)).status).toBe(200);
+      for (const origin of [first, second]) {
+        const res = await fetch(`${origin}/sdk/v1/taleart.${file.hash}.js`);
+        expect(res.status).toBe(200);
+        const body = Buffer.from(await res.arrayBuffer());
+        expect(body.equals(file.body)).toBe(true);
+        expect(toServedFile(body).integrity).toBe(file.integrity);
+      }
+    } finally {
+      await Promise.all(servers.map((s) => new Promise<void>((resolve) => s.close(() => resolve()))));
+    }
+  });
+
+  it('prunes to the newest `keep`, keeps the build just recorded, and removes the chunks of dropped builds', async () => {
+    const a = instance();
+    const files = ['one', 'two two', 'three three three'].map((t) => ({
+      file: toServedFile(Buffer.from(t)),
+      chunk: { name: `viewer-${t.length}AAAAAA.js`, file: toServedFile(Buffer.from(`chunk ${t}`)) },
+    }));
+    for (const { file, chunk } of files) {
+      await a.record(file, [chunk]);
+      // Distinct modification times, as separate deploys would have.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    expect(await a.read(files[0].file.hash)).toBeNull();
+    expect(names().some((n) => n.startsWith(`taleart.${files[0].file.hash}.`))).toBe(false);
+    for (const { file, chunk } of files.slice(1)) {
+      expect((await a.read(file.hash))?.hash).toBe(file.hash);
+      expect(names()).toContain(`taleart.${file.hash}.${chunk.name}`);
+    }
+    // An older build recorded again is the newest, and stays.
+    await a.record(files[1].file, [files[1].chunk]);
+    expect(names()).toContain(`taleart.${files[1].file.hash}.js`);
+    expect(said).toEqual([]);
+  });
+
+  it('writes one whole object when two instances record the same hash at once, with no warning', async () => {
+    const file = toServedFile(Buffer.from('same build '.repeat(10_000)));
+    await Promise.all([instance().record(file), instance().record(file), instance().record(file)]);
+    expect(names()).toEqual([`taleart.${file.hash}.js`]);
+    expect((await instance().read(file.hash))?.body.equals(file.body)).toBe(true);
+    expect(said).toEqual([]);
+  });
+
+  it('finds kept builds under the prefix only', async () => {
+    expect(await hasKeptBuilds(store, P)).toBe(false);
+    await instance().record(toServedFile(Buffer.from('kept')));
+    expect(await hasKeptBuilds(store, P)).toBe(true);
+    expect(await hasKeptBuilds(store)).toBe(false);
+  });
+});
+
+describe('sdkBuildsStoreFromEnv', () => {
+  const media = {} as MediaStorage;
+  const dir = join(tmpdir(), 'taleart-sdk-store-from-env');
+
+  it('keeps builds in the media store under sdk-builds/ with MEDIA_STORAGE=s3, in any case and with spaces', () => {
+    for (const value of ['s3', ' S3 ']) {
+      const home = sdkBuildsStoreFromEnv({ MEDIA_STORAGE: value }, media, { buildsDir: dir });
+      expect(home.store).toBe(media);
+      expect(home.prefix).toBe('sdk-builds/');
+      expect(home.where).toContain('sdk-builds/');
+    }
+  });
+
+  it('keeps builds on disk in the builds folder with disk or MEDIA_STORAGE unset', () => {
+    for (const env of [{}, { MEDIA_STORAGE: 'disk' }, { MEDIA_STORAGE: '' }]) {
+      const home = sdkBuildsStoreFromEnv(env, media, { buildsDir: dir });
+      expect(home.store).toBeInstanceOf(LocalDiskStorage);
+      expect(home.store).not.toBe(media);
+      expect(home.prefix).toBe('');
+      expect(home.where).toBe(dir);
+    }
+  });
+
+  it('keeps no builds when SDK_BUILDS_DIR is off, under S3 too', () => {
+    for (const env of [{}, { MEDIA_STORAGE: 's3' }]) {
+      expect(sdkBuildsStoreFromEnv(env, media, { buildsDir: null }).store).toBeNull();
+    }
   });
 });

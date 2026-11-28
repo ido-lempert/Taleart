@@ -12,7 +12,7 @@ import {
   SDK_TEST_PAGE_PATH,
   type InstallInfo,
 } from '@taleart/contract';
-import { type MediaStorage } from '@taleart/server-storage';
+import { LocalDiskStorage, type MediaStorage } from '@taleart/server-storage';
 import { Router, type Request, type Response } from 'express';
 
 /** Where the API finds what it serves under `/sdk/v1` (epic UX rework R13). */
@@ -29,6 +29,8 @@ export interface SdkFiles {
    * working after a release (story 8.21); null keeps only the current build.
    */
   builds: MediaStorage | null;
+  /** The key prefix of the builds in `builds` (`sdk-builds/` in the shared media store; default ''). */
+  buildsPrefix?: string;
   /** How many builds the folder keeps, the current one included (the newest by modification time). */
   buildsKept: number;
   /** Told when the builds folder cannot be written or pruned; the current build is served anyway. */
@@ -578,6 +580,26 @@ export function sdkBuildsFromEnv(
     );
   }
   return { buildsDir: resolvePath(dir), buildsKept: Number(kept) };
+}
+
+/** The key prefix of the SDK builds in the S3 media store (AD-22), inside the bucket and S3_PREFIX. */
+export const SDK_BUILDS_S3_PREFIX = 'sdk-builds/';
+
+/**
+ * Where the SDK builds are kept: with MEDIA_STORAGE=s3 in the media store under {@link SDK_BUILDS_S3_PREFIX}
+ * (SDK_BUILDS_DIR is then ignored for storage), otherwise on disk in `config.buildsDir`. A null `buildsDir`
+ * (SDK_BUILDS_DIR=off) keeps no builds either way.
+ */
+export function sdkBuildsStoreFromEnv(
+  env: Record<string, string | undefined>,
+  media: MediaStorage,
+  config: { buildsDir: string | null },
+): { store: MediaStorage | null; prefix: string; where: string } {
+  if (!config.buildsDir) return { store: null, prefix: '', where: '' };
+  if ((env['MEDIA_STORAGE'] ?? '').trim().toLowerCase() === 's3') {
+    return { store: media, prefix: SDK_BUILDS_S3_PREFIX, where: `the media store under ${SDK_BUILDS_S3_PREFIX}` };
+  }
+  return { store: new LocalDiskStorage(config.buildsDir), prefix: '', where: config.buildsDir };
 }
 
 // SDK_BUILDS_DIR values that keep no earlier builds, in any case.

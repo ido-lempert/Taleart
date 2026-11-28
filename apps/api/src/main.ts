@@ -4,7 +4,7 @@ import { assertEmojiCheckSupported, DELIVERY_API_BASE, PUBLIC_MEDIA_BASE, SDK_BU
 import { isShippedPlaceholderSecretKey, parseSecretKey, SECRET_KEY_ENV, SimpleWebAuthnVerifier } from '@taleart/server-access';
 import { eventSinkFromEnv, purgeAnalyticsEvents } from '@taleart/server-analytics';
 import { ANALYTICS_RETENTION_DAYS } from '@taleart/contract';
-import { LocalDiskStorage, mediaStorageFromEnv } from '@taleart/server-storage';
+import { mediaStorageFromEnv } from '@taleart/server-storage';
 import {
   continueTaleMediaMigration,
   DEFAULT_PROJECT_MEDIA_LIMITS,
@@ -14,7 +14,7 @@ import { loadFrameTypeRegistry } from '@taleart/server-zones';
 import { closeMcpStreams, createApp, MANAGEMENT_API_BASE } from './app';
 import { seedDemoOnSetup } from './demo-seed';
 import { USER_LIST_UPLOAD_DEADLINE_MS } from './http/user-lists.router';
-import { defaultSdkFiles, hasKeptBuilds, sdkBuildsFromEnv, webSdkFileFromEnv } from './http/sdk.router';
+import { defaultSdkFiles, hasKeptBuilds, sdkBuildsFromEnv, sdkBuildsStoreFromEnv, webSdkFileFromEnv } from './http/sdk.router';
 import { relyingPartyFromEnv, secureCookiesFor } from './auth-config';
 import { createPool, databasePoolMax, migrate } from './db';
 import { configureTestElementTypes } from './element-types-config';
@@ -137,10 +137,12 @@ async function start(): Promise<void> {
   );
   // The Web SDK bundle host pages load from <PUBLIC_API_URL>/sdk/v1/taleart.js (epic UX rework R13):
   // the build copies dist/libs/web-sdk/index.js next to main.js; WEB_SDK_FILE names another file.
-  const sdkBuildsStorage = sdkBuildsConfig.buildsDir ? new LocalDiskStorage(sdkBuildsConfig.buildsDir) : null;
+  const sdkBuildsHome = sdkBuildsStoreFromEnv(process.env, storage, sdkBuildsConfig);
+  const sdkBuildsStorage = sdkBuildsHome.store;
   const sdk = {
     bundleFile: webSdkFile,
     builds: sdkBuildsStorage,
+    buildsPrefix: sdkBuildsHome.prefix,
     buildsKept: sdkBuildsConfig.buildsKept,
     warn: (msg: string, err?: unknown) => log('warn', msg, err),
   };
@@ -150,16 +152,18 @@ async function start(): Promise<void> {
   );
   log(
     'info',
-    sdkBuildsConfig.buildsDir ?
-      `Web SDK pinned URLs: the last ${sdkBuildsConfig.buildsKept} builds, kept in ${sdkBuildsConfig.buildsDir}`
+    sdkBuildsStorage ?
+      `Web SDK pinned URLs: the last ${sdkBuildsConfig.buildsKept} builds, kept in ${sdkBuildsHome.where}`
     : 'Web SDK pinned URLs: the current build only (SDK_BUILDS_DIR=off)',
   );
   // Read before the app keeps the build it starts with: an empty folder in production means either
   // a first deploy or a folder that does not survive deploys (no volume), where pinned pages break.
-  if (process.env['NODE_ENV'] === 'production' && sdkBuildsConfig.buildsDir && sdkBuildsStorage && !(await hasKeptBuilds(sdkBuildsStorage))) {
+  if (process.env['NODE_ENV'] === 'production' && sdkBuildsConfig.buildsDir && sdkBuildsStorage && !(await hasKeptBuilds(sdkBuildsStorage, sdkBuildsHome.prefix))) {
     log(
       'warn',
-      `SDK_BUILDS_DIR ${sdkBuildsConfig.buildsDir} holds no earlier Web SDK builds. Unless this is the first deploy, it does not persist across deploys: put it on a volume, or pages pinned to earlier builds answer 404.`,
+      sdkBuildsHome.prefix ?
+        `The media store holds no earlier Web SDK builds under ${sdkBuildsHome.prefix}. Unless this is the first deploy, this is a different bucket or S3_PREFIX than before: pages pinned to earlier builds answer 404.`
+      : `SDK_BUILDS_DIR ${sdkBuildsConfig.buildsDir} holds no earlier Web SDK builds. Unless this is the first deploy, it does not persist across deploys: put it on a volume, or pages pinned to earlier builds answer 404.`,
     );
   }
   // The MCP server (TALEART_MCP=off turns it off; on by default). Its tools call this process's own API

@@ -154,7 +154,7 @@ export function createApp(
   const sdkBuildsKept = sdkFiles.builds ? Math.max(MIN_SDK_BUILDS_KEPT_WITH_FOLDER, sdkFiles.buildsKept) : 1;
   const sdkServed = sdkSource(
     sdkFiles.bundleFile,
-    sdkBuilds(sdkFiles.builds, sdkBuildsKept, sdkFiles.warn),
+    sdkBuilds(sdkFiles.builds, sdkBuildsKept, sdkFiles.warn, sdkFiles.buildsPrefix ?? ''),
     sdkFiles.stableMs,
   );
   void sdkServed.current().catch(() => undefined);
