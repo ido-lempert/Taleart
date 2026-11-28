@@ -1,4 +1,4 @@
-import { migrateAccess, migrateZoneKeys, withClient } from '@taleart/server-access';
+import { migrateAccess, migrateLimiterCounters, migrateZoneKeys, withClient } from '@taleart/server-access';
 import { migrateAnalytics } from '@taleart/server-analytics';
 import { migrateInteractive } from '@taleart/server-interactive';
 import { copyZonePlacements, migrateTales } from '@taleart/server-tales';
@@ -85,7 +85,7 @@ export function createPool(connectionString?: string, max = databasePoolMax()): 
 // access (projects) first, then zones, which references projects, then
 // tales, which references zones, then targeting, whose tag links reference
 // tale groups. The access module's zone keys reference zones, so their
-// migration is a separate step after zones. The zones module's fold of stages
+// migration is a separate step after zones; the limiter counters (AD-21) have no references and follow them. The zones module's fold of stages
 // and extra frames into zones (AD-17) runs after tales, because each new zone
 // gets copies of its original zone's placements through the tales module
 // (AD-14). The interactive module's responses reference tales (and are deleted
@@ -102,6 +102,7 @@ export const migrations: ReadonlyArray<{ module: string; run: (db: DbConnection)
   { module: 'access', run: migrateAccess },
   { module: 'zones', run: migrateZones },
   { module: 'access (zone keys)', run: migrateZoneKeys },
+  { module: 'access (limiter counters)', run: migrateLimiterCounters },
   { module: 'tales', run: migrateTales },
   {
     module: 'zones (stages and frames into zones)',
@@ -122,7 +123,7 @@ export const migrations: ReadonlyArray<{ module: string; run: (db: DbConnection)
  * this. Hashes of the steps cannot say older from newer, so a person raises it; process-roles.spec.ts pins the step list, so
  * adding, removing or renaming a step fails there until the version is looked at (an edit inside a step is not caught).
  */
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 /** Creates the table of the schema version (one row) and raises its value to {@link SCHEMA_VERSION}, never lowering it: an older release's migrate run leaves a newer row as it is. */
 export async function writeSchemaVersion(db: DbConnection, version = SCHEMA_VERSION): Promise<void> {

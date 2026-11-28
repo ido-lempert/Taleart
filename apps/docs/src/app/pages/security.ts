@@ -117,9 +117,10 @@ header X-Content-Type-Options nosniff</code></pre>
         forgotten after an hour without a new failure.
       </li>
       <li>
-        The guess counters live in each API process's memory. If you run several API processes, each keeps its own
-        counters, so a guesser gets that many times the allowance. Run one API process, or add a shared limit at the
-        proxy.
+        By default the guess counters live in each API process's memory. If you run several API processes, each keeps its own
+        counters, so a guesser gets that many times the allowance. Set <code>LIMITER_STORE=postgres</code> to keep them in a
+        table every instance shares (with <code>TALEART_INSTANCES</code> declaring how many you run). That table is UNLOGGED:
+        a database crash or a Multi-AZ failover resets the counters, and if it cannot be reached the attempt is refused with a 503.
       </li>
       <li>
         Public media and the SDK bundle allow each client address a burst of 300 requests, refilled at 20 per second, per API process. A limit at your proxy or CDN is still advisable if the install is public.
@@ -151,7 +152,7 @@ header X-Content-Type-Options nosniff</code></pre>
         for each person who still needs access.
       </li>
       <li>
-        <strong>Password guess limits are per process.</strong> See the rate-limit section above.
+        <strong>Password guess limits are per process unless <code>LIMITER_STORE=postgres</code>.</strong> See the rate-limit section above.
       </li>
       <li>
         <strong>No security headers beyond what you add.</strong> The dashboard does not set a Content Security Policy.

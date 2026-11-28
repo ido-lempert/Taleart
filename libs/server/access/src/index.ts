@@ -1,6 +1,6 @@
 // Public interface of the access module (AD-1). It owns the `projects`,
 // `users`, `passkeys`, `sessions`, `auth_challenges`, `project_members`,
-// `invitations`, `zone_keys`, `site_keys`, `api_tokens` and `api_token_projects` tables, and the sign-in
+// `invitations`, `zone_keys`, `limiter_counters`, `site_keys`, `api_tokens` and `api_token_projects` tables, and the sign-in
 // method tables `user_identities`, `user_passwords`, `auth_settings`, `auth_providers` and `password_resets`;
 // other modules reach them only through these exports.
 export type {
@@ -115,6 +115,7 @@ export {
   type LimiterAttempt,
   type LimiterStore,
 } from './lib/limiterStore';
+export { migrateLimiterCounters, PostgresLimiterStore, purgeExpiredLimiterCounters } from './lib/postgresLimiterStore';
 export {
   setupWithPassword,
   redeemInvitationWithPassword,

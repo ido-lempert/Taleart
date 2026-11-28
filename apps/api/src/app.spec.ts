@@ -76,6 +76,7 @@ import { parse as parseConnectionString } from 'pg-connection-string';
 import { createApp, type AppAuth, type ProjectMediaOptions, type UserListOptions } from './app';
 import { createPool, databasePoolMax, migrate } from './db';
 import { applyRuntimeFlags } from './process-roles';
+import { limiterStoreFor } from './limiter-config';
 
 // Runs against a separate test database. It clears tables, so it must never
 // point at the development database.
@@ -13973,7 +13974,7 @@ describe('Management API v1: sign-in methods (password sign-in, method settings,
     vi.spyOn(console, 'warn').mockImplementation((...args: unknown[]) => void printed.push(args.map(String).join(' ')));
     vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => void printed.push(args.map(String).join(' ')));
     await pool.query(
-      'TRUNCATE users, projects, auth_settings, auth_providers, password_resets, user_passwords, user_identities, invitations, sessions, passkeys, auth_challenges CASCADE',
+      'TRUNCATE users, projects, auth_settings, auth_providers, password_resets, user_passwords, user_identities, invitations, sessions, passkeys, auth_challenges, limiter_counters CASCADE',
     );
     await pool.query('INSERT INTO auth_settings (id) VALUES (1)');
     // An admin with a passkey (as every admin of a real install has one), and a content manager.
@@ -14094,6 +14095,55 @@ describe('Management API v1: sign-in methods (password sign-in, method settings,
       await send('POST', '/auth/password/sign-in', { cookie: '', body: { username: 'nobody-here', password: 'wrong-guess-here' } });
     }
     expect((await send('POST', '/auth/password/sign-in', { cookie: '', body: { username: 'nobody-here', password: 'x' } })).status).toBe(429);
+  });
+
+  describe('the limiter store (spine AD-21)', () => {
+    const wrongGuess = (at: string, username = 'ada.admin'): Promise<Response> =>
+      globalThis.fetch(`${at}/auth/password/sign-in`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password: 'wrong-guess-here' }),
+      });
+
+    // Two API instances over one database, each with its own pool.
+    async function twoInstances(kind: 'memory' | 'postgres'): Promise<[string, string]> {
+      const pools = [pool, createPool(testDatabaseUrl, 4)];
+      const bases: string[] = [];
+      for (const p of pools) {
+        await useApp({ limiterStore: limiterStoreFor(kind, p) });
+        bases.push(base);
+      }
+      servers.push({ close: (done?: () => void) => void pools[1].end().then(() => done?.()) } as unknown as Server);
+      return [bases[0], bases[1]];
+    }
+
+    it('answers 503 to a password sign-in when the store fails, and counts nothing', async () => {
+      const failing = {
+        get: () => Promise.reject(new Error('limiter store down')),
+        recordFailure: () => Promise.reject(new Error('limiter store down')),
+        clear: () => Promise.reject(new Error('limiter store down')),
+      };
+      await useApp({ limiterStore: failing });
+      await turnPasswordOn();
+      const res = await send('POST', '/auth/password/sign-in', { cookie: '', body: { username: 'ada.admin', password: PASSWORD } });
+      expect(res.status).toBe(503);
+    });
+
+    it('shares the failures of two instances on postgres: five wrong passwords split over both lock out each', async () => {
+      await turnPasswordOn();
+      const [first, second] = await twoInstances('postgres');
+      for (let i = 0; i < 5; i++) expect((await wrongGuess(i % 2 === 0 ? first : second)).status).toBe(401);
+      expect((await wrongGuess(first)).status).toBe(429);
+      expect((await wrongGuess(second)).status).toBe(429);
+    });
+
+    it('does not share them on memory: each instance keeps its own count', async () => {
+      await turnPasswordOn();
+      const [first, second] = await twoInstances('memory');
+      for (let i = 0; i < 5; i++) expect((await wrongGuess(i % 2 === 0 ? first : second)).status).toBe(401);
+      expect((await wrongGuess(first)).status).toBe(401);
+      expect((await wrongGuess(second)).status).toBe(401);
+    });
   });
 
   it('limits password sign-in per address: a burst of ten, then refused until the bucket refills', async () => {

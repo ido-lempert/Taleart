@@ -155,6 +155,7 @@ describe('the schema version is raised with the migration steps', () => {
       'access',
       'zones',
       'access (zone keys)',
+      'access (limiter counters)',
       'tales',
       'zones (stages and frames into zones)',
       'targeting',
@@ -162,7 +163,7 @@ describe('the schema version is raised with the migration steps', () => {
       'analytics',
       'retire import tables',
     ]);
-    expect(SCHEMA_VERSION).toBe(1);
+    expect(SCHEMA_VERSION).toBe(2);
   });
 });
 
@@ -419,6 +420,15 @@ describe('with a database', () => {
       const { storage } = makeStorage();
       const jobs = backgroundJobs(pool, storage, roles({}));
       expect(jobs.filter((j) => j.atStart).map((j) => j.name)).toEqual(['analytics-retention']);
+    });
+
+    it('schedules the limiter counter expiry hourly, only with the postgres limiter store', () => {
+      const { storage } = makeStorage();
+      expect(backgroundJobs(pool, storage, roles({})).map((j) => j.name)).not.toContain('limiter-counters-expiry');
+      expect(backgroundJobs(pool, storage, roles({}), { limiterStore: 'memory' }).map((j) => j.name)).not.toContain('limiter-counters-expiry');
+      const jobs = backgroundJobs(pool, storage, roles({ sweep: 'off' }), { limiterStore: 'postgres' });
+      expect(jobs.find((j) => j.name === 'limiter-counters-expiry')?.intervalMs).toBe(60 * 60_000);
+      expect(backgroundJobs(pool, storage, roles({ jobs: false }), { limiterStore: 'postgres' })).toEqual([]);
     });
 
     it('uses the interval in hours', () => {

@@ -16,6 +16,7 @@ import { USER_LIST_UPLOAD_DEADLINE_MS } from './http/user-lists.router';
 import { defaultSdkFiles, hasKeptBuilds, sdkBuildsFromEnv, sdkBuildsStoreFromEnv, webSdkFileFromEnv } from './http/sdk.router';
 import { relyingPartyFromEnv, secureCookiesFor } from './auth-config';
 import { createPool, databasePoolMax } from './db';
+import { limiterSettingsFromEnv, limiterStoreFor } from './limiter-config';
 import { backgroundJobs, scheduleJobs } from './jobs';
 import { applyRuntimeFlags, processRolesFromEnv, runMigrateRole, schemaWatchFor } from './process-roles';
 import { configureTestElementTypes } from './element-types-config';
@@ -72,6 +73,8 @@ async function start(): Promise<void> {
   configureTestElementTypes(process.env, setTestElementTypesEnabled, (msg) => log('warn', msg));
   // TALEART_METRICS=on needs TALEART_METRICS_TOKEN: read before the database, so a missing token stops the start.
   const metrics = metricsFromEnv(process.env);
+  // LIMITER_STORE and TALEART_INSTANCES (AD-21): a declared fleet on the memory store stops the start here.
+  const limiter = limiterSettingsFromEnv(process.env);
   const pool = createPool();
   // TALEART_MIGRATE: `auto` migrates here, `only` migrates and ends the process with 0 (no listening, no jobs),
   // `off` leaves the schema to a migrate task and checks its version row instead.
@@ -91,6 +94,8 @@ async function start(): Promise<void> {
   const rp = relyingPartyFromEnv();
   log('info', `Passkeys for ${rp.origin} (RP ID ${rp.id})`);
   const auth = {
+    // Where the credential limiters keep their failure counters: this process (memory) or the database (postgres).
+    limiterStore: limiterStoreFor(limiter.kind, pool),
     verifier: new SimpleWebAuthnVerifier(rp),
     secureCookies: secureCookiesFor(rp),
     dashboardOrigin: rp.origin,
@@ -118,6 +123,13 @@ async function start(): Promise<void> {
         : `Provider secrets off: ${SECRET_KEY_ENV} is not set`,
     );
   }
+
+  log(
+    'info',
+    limiter.kind === 'postgres' ?
+      'Sign-in limits shared through the database (LIMITER_STORE=postgres)'
+    : `Sign-in limits kept in this process (LIMITER_STORE=memory, ${limiter.instances} declared instance${limiter.instances === 1 ? '' : 's'})`,
+  );
 
   const positive = (name: string): number | undefined => {
     const value = Number(process.env[name]);
@@ -233,7 +245,7 @@ async function start(): Promise<void> {
       );
       // Analytics events older than ANALYTICS_RETENTION_DAYS (400) are deleted once a day (analytics spec,
       // retention); orphan files are swept per TALEART_SWEEP. A missed run only keeps them a little longer.
-      stopJobs = scheduleJobs(pool, backgroundJobs(pool, storage, roles), { log });
+      stopJobs = scheduleJobs(pool, backgroundJobs(pool, storage, roles, { limiterStore: limiter.kind }), { log });
     });
   } else {
     log('info', 'Background jobs off (TALEART_JOBS=off): this process serves requests only');

@@ -53,7 +53,10 @@ import { ENV_CONTRACT_VERSION } from './env-table.generated';
       provider-login limit) now go through one counter store and count <strong>failed attempts</strong> in a fixed window.
     </p>
     <ul>
-      <li>The counters stay in the memory of the API process, as before. Each API instance keeps its own, so with more than one instance an attacker's allowance is multiplied by the number of instances. A shared store (<code>LIMITER_STORE</code>) is planned and not available yet.</li>
+      <li>By default (<code>LIMITER_STORE=memory</code>) the counters stay in the memory of the API process, as before. Each API instance keeps its own, so with more than one instance an attacker's allowance is multiplied by the number of instances.</li>
+      <li><code>LIMITER_STORE=postgres</code> keeps them in an UNLOGGED PostgreSQL table that all instances share. A database crash or a Multi-AZ failover empties that table, so the counters reset then. Counters whose window has ended are deleted hourly by a job.</li>
+      <li><code>TALEART_INSTANCES</code> (default 1) is how many API instances you declare. It is an honour system: nothing counts the instances. A value above 1 with <code>LIMITER_STORE=memory</code> stops the API at start, naming both variables.</li>
+      <li>This release raises the schema version to 2 (the <code>limiter_counters</code> table), so run the migrate task before the web tasks of a rolling deploy.</li>
       <li>A successful password sign-in clears that username's earlier failures. The per-address counters (API token, password, provider flows) are not cleared by a success: their failures stay until their one-minute window ends.</li>
       <li>The per-address limits keep their option names. They now allow a burst of failures per window, instead of refilling a token bucket.</li>
       <li>If the counter store cannot be read, the attempt is refused with a 503 rather than allowed.</li>
@@ -104,8 +107,6 @@ import { ENV_CONTRACT_VERSION } from './env-table.generated';
       <li><code>TALE_MEDIA_MIGRATION</code> is now applied at start in every role, before any migration.</li>
     </ul>
 
-    <h2 id="planned">Planned, not in this release</h2>
-    <p>This is described in the <a routerLink="/scale-guide">scale guide</a> and does not exist yet: a shared sign-in limit store (<code>LIMITER_STORE</code>).</p>
   `,
 })
 export class OperatorReleaseNotesPage {

@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { FailureLimiter, MemoryLimiterStore } from './limiterStore';
+import { limiterStoreContract } from './limiterStore.contract';
+
+limiterStoreContract('memory', (now) => new MemoryLimiterStore(now));
 
 describe('memory limiter store', () => {
   it('opens a fixed window at the first failure and forgets the counter when it ends', async () => {

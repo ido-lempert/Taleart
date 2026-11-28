@@ -1,5 +1,5 @@
 import { ANALYTICS_RETENTION_DAYS } from '@taleart/contract';
-import { withClient } from '@taleart/server-access';
+import { purgeExpiredLimiterCounters, withClient } from '@taleart/server-access';
 import { purgeAnalyticsEvents } from '@taleart/server-analytics';
 import type { MediaStorage } from '@taleart/server-storage';
 import { sweepUnusedFontFiles, sweepUnusedProjectMediaFiles, sweepUnusedTaleMediaFiles } from '@taleart/server-tales';
@@ -94,10 +94,15 @@ const DAY_MS = 24 * HOUR_MS;
 
 /**
  * The background jobs of a process (AD-20): analytics retention daily, and the three orphan-file sweepers
- * every TALEART_SWEEP_INTERVAL_HOURS unless TALEART_SWEEP is `off`. In `dry-run` (the default) a sweeper only
+ * every TALEART_SWEEP_INTERVAL_HOURS unless TALEART_SWEEP is `off`, and with LIMITER_STORE=postgres the hourly delete of ended limiter counters. In `dry-run` (the default) a sweeper only
  * logs how many files it would remove; in `on` it removes them. Empty when jobs are off.
  */
-export function backgroundJobs(pool: Pool, storage: MediaStorage, roles: ProcessRoles): Job[] {
+export function backgroundJobs(
+  pool: Pool,
+  storage: MediaStorage,
+  roles: ProcessRoles,
+  options: { limiterStore?: 'memory' | 'postgres' } = {},
+): Job[] {
   if (!roles.jobs) return [];
   const jobs: Job[] = [
     {
@@ -110,6 +115,17 @@ export function backgroundJobs(pool: Pool, storage: MediaStorage, roles: Process
       },
     },
   ];
+  // With LIMITER_STORE=postgres, counters whose window has ended are deleted hourly (AD-21).
+  if (options.limiterStore === 'postgres') {
+    jobs.push({
+      name: 'limiter-counters-expiry',
+      intervalMs: HOUR_MS,
+      run: async () => {
+        const deleted = await purgeExpiredLimiterCounters(pool);
+        return deleted > 0 ? `Deleted ${deleted} expired limiter counter(s)` : undefined;
+      },
+    });
+  }
   if (roles.sweep === 'off') return jobs;
   const dryRun = roles.sweep === 'dry-run';
   const sweepers: Array<{ name: string; what: string; sweep: (options: { dryRun: boolean }) => Promise<number> }> = [

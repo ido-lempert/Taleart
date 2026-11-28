@@ -76,7 +76,7 @@ import { RouterLink } from '@angular/router';
           <tr data-switch="TALEART_MIGRATE"><th scope="row"><code>TALEART_MIGRATE</code></th><td><code>auto</code>, <code>only</code>, <code>off</code></td><td><code>auto</code></td><td>Whether this process migrates the database: at start, then exit (a migrate-only task), or never (a web task).</td><td>Available</td></tr>
           <tr data-switch="TALEART_JOBS"><th scope="row"><code>TALEART_JOBS</code></th><td><code>on</code>, <code>off</code></td><td><code>on</code></td><td>Whether this process runs the background jobs. <code>off</code> declares a web-only task.</td><td>Available</td></tr>
           <tr data-switch="TALEART_SWEEP"><th scope="row"><code>TALEART_SWEEP</code></th><td><code>dry-run</code>, <code>on</code>, <code>off</code></td><td><code>dry-run</code></td><td>What the orphan-file sweepers do: log what they would remove, remove it, or not run. <code>TALEART_SWEEP_INTERVAL_HOURS</code> (24) sets how often.</td><td>Available</td></tr>
-          <tr data-switch="LIMITER_STORE"><th scope="row"><code>LIMITER_STORE</code></th><td><code>memory</code>, <code>postgres</code></td><td><code>memory</code></td><td>Where the sign-in limits keep their counters, so several instances share them.</td><td>Planned. Not built yet, not in the variable table.</td></tr>
+          <tr data-switch="LIMITER_STORE"><th scope="row"><code>LIMITER_STORE</code></th><td><code>memory</code>, <code>postgres</code></td><td><code>memory</code></td><td>Where the sign-in limits keep their counters. <code>postgres</code> shares them between instances in an UNLOGGED table. <code>TALEART_INSTANCES</code> (default 1) is how many API instances you run: you declare it, nothing counts them, and a value above 1 with <code>memory</code> stops the API at start.</td><td>Available</td></tr>
         </tbody>
       </table>
     </div>
@@ -148,9 +148,17 @@ import { RouterLink } from '@angular/router';
     <p>
       The limits that guard sign-in (password attempts, API-token failures, the per-address limits) count failed attempts in
       the memory of each API process. With one instance that is exact. With several, each instance keeps its own counters,
-      so an attacker's allowance is multiplied by the number of instances. A shared counter in PostgreSQL
-      (<code>LIMITER_STORE=postgres</code>) is <strong>planned</strong> and not built; until it is, keep one API instance
-      where sign-in must stay strict, or enforce a per-address limit at your proxy or CDN.
+      so an attacker's allowance is multiplied by the number of instances. With
+      <code>LIMITER_STORE=postgres</code> the counters live in an UNLOGGED PostgreSQL table that every instance reads and writes, so the allowance
+      is the same whatever the number of instances. Only failed attempts write to it. Declare your fleet with
+      <code>TALEART_INSTANCES</code> (honour system: you set it, nothing counts the instances); with a value above 1 and the
+      default <code>memory</code> store the API refuses to start, and the message names both variables.
+    </p>
+    <p>
+      An UNLOGGED table is lost on a database crash and on a Multi-AZ failover, so the counters reset then: a guesser gets a fresh
+      allowance once. If the store cannot be reached, the attempt is refused with a 503 rather than allowed (fail closed), which
+      is the same database sign-in itself needs. Counters whose window has ended are deleted hourly by a background job (it runs
+      only where <code>TALEART_JOBS</code> is on). The per-address limits of the Delivery API and of public media stay in each process.
     </p>
 
     <h2 id="on-prem-unchanged">On-prem stays as it is</h2>
