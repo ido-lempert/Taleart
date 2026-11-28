@@ -166,6 +166,8 @@ interface PromoItem {
       <li><a routerLink="/docker">Install with Docker</a></li>
       <li><a routerLink="/demo-data">Demo data</a></li>
       <li><a routerLink="/security">Security and hardening</a></li>
+      <li><a routerLink="/scale-guide">Scale guide</a></li>
+      <li><a routerLink="/profile-comparison">Profile comparison</a></li>
       <li><a routerLink="/install">Install a zone</a></li>
       <li><a routerLink="/guides-connect-website">Connect a website</a></li>
     </ul>
@@ -207,6 +209,7 @@ interface PromoItem {
       <li><a routerLink="/api-tokens">API tokens</a></li>
       <li><a routerLink="/cli">Command-line tool</a></li>
       <li><a routerLink="/mcp">MCP server</a></li>
+      <li><a routerLink="/operator-release-notes">Operator release notes</a></li>
       <li><a routerLink="/moving-from-stages">Stages and zone keys</a></li>
     </ul>
     <h3 id="index-legal">Legal</h3>

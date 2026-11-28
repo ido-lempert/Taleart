@@ -100,6 +100,8 @@ Browsers register passkeys only on `https://` addresses and on `http://localhost
 
 ## Environment variables
 
+The docs site lists the same variables in a table generated from `deploy/contract/env-contract.json` (run `nx run docs:generate-docs-data` after changing the contract; a docs test fails when the committed table is stale). The table below is the short operator view.
+
 | Variable | Required | Default | Meaning |
 | --- | --- | --- | --- |
 | `TALEART_URL` | yes | none | The public address (`https://taleart.example.com` or `http://localhost:8080`). Sets the passkey domain and origin, the public media/SDK URL and the dashboard's allowed host. `https://` turns on automatic certificates. |
@@ -124,6 +126,10 @@ only to override).
 ## Data and volumes
 
 | Volume | Holds |
+## Facts for the docs
+
+The docs show a price or a capacity number only from a validated facts file. Put a profile's `profile-facts.json` in `apps/docs/src/content/profile-facts/` (one file per profile) and the bench result files it cites in `apps/docs/src/content/bench-results/`. The docs build (`nx run docs:generate-docs-data`) fails when a figure lacks its region, the date it was verified, an Amazon (amazon.com or amazonaws.com) link, or, for capacity, a benchmark run id found in one of those bench results. With no files the docs publish no figures and say "Not measured yet".
+
 | --- | --- |
 | `taleart_db-data` | the PostgreSQL data |
 | `taleart_media` | uploaded media files (`/data/media` in the api) |

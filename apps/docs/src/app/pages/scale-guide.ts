@@ -1,0 +1,150 @@
+import { ChangeDetectionStrategy, Component } from '@angular/core';
+import { RouterLink } from '@angular/router';
+
+/**
+ * Scale guide: when one install is enough, the two deployment profiles, the switches that let a second API
+ * instance run, and what is still planned. It states no price and no capacity figure: those live on the
+ * profile comparison page and come only from validated facts files (apps/docs/scripts/docs-data.mjs).
+ */
+@Component({
+  selector: 'docs-scale-guide',
+  imports: [RouterLink],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <h1 tabindex="-1">Scale guide</h1>
+    <p class="lede">
+      One <a routerLink="/docker">Docker install</a> is the right size for most teams and needs nothing beyond PostgreSQL
+      and a disk. This guide is for when it is not: more than one API instance, media in object storage, a CDN in front.
+      Every scale choice is an environment variable with a default that keeps today's behaviour, so nothing changes until
+      you set it.
+    </p>
+
+    <h2 id="when-to-scale">When to scale</h2>
+    <p>Stay on the single install until one of these is true, and measure before you move.</p>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Signs you need more than one install">
+      <table>
+        <thead>
+          <tr><th>Sign</th><th>What to do first</th></tr>
+        </thead>
+        <tbody>
+          <tr><th scope="row">The delivery answers get slow under load</th><td>Raise <code>MEDIA_CACHE_SECONDS</code> and <code>DELIVERY_CACHE_SECONDS</code> and put a CDN in front, before adding instances.</td></tr>
+          <tr><th scope="row">The disk holding media is filling or must survive the server</th><td>Switch media to an S3 bucket with <code>MEDIA_STORAGE=s3</code>.</td></tr>
+          <tr><th scope="row">Analytics beacons dominate database writes</th><td>Switch to buffered events with <code>EVENT_SINK=buffered</code> and read the loss bound below.</td></tr>
+          <tr><th scope="row">One API process cannot be the only one (a rolling deploy, no downtime)</th><td>Run the scale profile, which keeps at least two API instances behind a load balancer.</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h2 id="two-profiles">Two profiles</h2>
+    <p>
+      The infrastructure code will live in a separate repository, which is <strong>not published yet</strong>. It is designed to offer two profiles from one environment contract. Both run
+      the same image tag and set only variables the contract names. The <a routerLink="/profile-comparison">profile comparison</a>
+      shows the measured numbers; it says "Not measured yet" until a profile publishes them.
+    </p>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="The two profiles">
+      <table>
+        <thead>
+          <tr><th>Profile</th><th>What it runs</th><th>Use it for</th></tr>
+        </thead>
+        <tbody>
+          <tr><th scope="row"><code>trial</code></th><td>One virtual machine running the unchanged Compose file, with media in S3. No load balancer, no NAT gateway.</td><td>Trying the AWS setup, a small team, a proof of concept.</td></tr>
+          <tr><th scope="row"><code>scale</code></th><td>At least two API tasks, a dashboard task, a managed PostgreSQL database, S3 and a CDN, with the sizes set by variables.</td><td>Traffic that needs more than one API instance.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>
+      Moving from <code>trial</code> to <code>scale</code> will be a new apply plus a <code>pg_dump</code> and restore of the
+      database. Media is already in S3, so it does not move. The design calls for a one-command teardown and a monthly
+      estimate before each apply; both are planned with that repository.
+    </p>
+
+    <h2 id="adapter-switches">The switches</h2>
+    <p>
+      Each concern a second instance would break sits behind a switch. With no variable set, an install behaves as before.
+      The full list of variables, with types and defaults, is the table on the <a routerLink="/docker" fragment="environment-variables">Docker page</a>.
+    </p>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="The adapter switches">
+      <table id="switches-table">
+        <thead>
+          <tr><th>Variable</th><th>Values</th><th>Default</th><th>What it changes</th><th>Status</th></tr>
+        </thead>
+        <tbody>
+          <tr data-switch="MEDIA_STORAGE"><th scope="row"><code>MEDIA_STORAGE</code></th><td><code>disk</code>, <code>s3</code></td><td><code>disk</code></td><td>Where uploaded media lives. With <code>s3</code> set <code>S3_BUCKET</code> and <code>S3_REGION</code>, and optionally <code>S3_ENDPOINT</code> (an S3-compatible store) and <code>S3_PREFIX</code>. The bucket stays private: the API decides what is public and streams the file.</td><td>Available</td></tr>
+          <tr data-switch="EVENT_SINK"><th scope="row"><code>EVENT_SINK</code></th><td><code>direct</code>, <code>buffered</code></td><td><code>direct</code></td><td>How analytics events are written. <code>buffered</code> keeps them in the process and writes them in batches. Tuned by <code>EVENT_BUFFER_MAX</code>, <code>EVENT_BATCH_SIZE</code> and <code>EVENT_FLUSH_INTERVAL_MS</code>.</td><td>Available</td></tr>
+          <tr data-switch="MEDIA_CACHE_SECONDS"><th scope="row"><code>MEDIA_CACHE_SECONDS</code></th><td>Seconds</td><td><code>0</code></td><td>How long a CDN or browser may reuse public media without asking.</td><td>Available</td></tr>
+          <tr data-switch="DELIVERY_CACHE_SECONDS"><th scope="row"><code>DELIVERY_CACHE_SECONDS</code></th><td>Seconds</td><td><code>0</code></td><td>How long a CDN or browser may reuse a Delivery zone answer that has no external user ID.</td><td>Available</td></tr>
+          <tr data-switch="LIMITER_STORE"><th scope="row"><code>LIMITER_STORE</code></th><td><code>memory</code>, <code>postgres</code></td><td><code>memory</code></td><td>Where the sign-in limits keep their counters, so several instances share them.</td><td>Planned. Not built yet, not in the variable table.</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h2 id="media-in-s3">Media in object storage</h2>
+    <p>
+      Public media addresses stay <code>/media/&lt;key&gt;</code> on your API, whichever store holds the file. The API checks
+      that the media is published, then streams it, so an unpublished file is never served and the bucket is never public.
+      The sign-in credentials for S3 come from the standard AWS chain (environment variables, a profile, or the role of the
+      instance or task); TaleArt has no variable for them.
+    </p>
+
+    <h2 id="cache-windows">Cache windows and how stale they can be</h2>
+    <p>
+      Both windows default to <code>0</code>, which is today's behaviour. When you raise one, a cache may show an old answer
+      for a known time, so choose the number as the longest delay you accept.
+    </p>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="How long a change can stay hidden">
+      <table>
+        <thead>
+          <tr><th>Change</th><th>Longest a visitor can still see the old state</th></tr>
+        </thead>
+        <tbody>
+          <tr><th scope="row">Media unpublished</th><td>The media window twice (the cache lifetime plus its revalidation time), plus the API's own 30 s publication cache.</td></tr>
+          <tr><th scope="row">Schedule start or end, pause or unpublish of a placement</th><td>The delivery window.</td></tr>
+          <tr><th scope="row">A site key revoked</th><td>The delivery window, for requests a shared cache can answer.</td></tr>
+          <tr><th scope="row">An answer for an external user ID</th><td>Never cached: it stays private and uncacheable.</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h2 id="buffered-events">Buffered events and what a crash loses</h2>
+    <p>
+      With <code>EVENT_SINK=buffered</code> the API answers before the events are stored. A normal stop writes them first. A
+      hard kill (a crash, power loss) loses the events not yet written: at most <code>EVENT_BUFFER_MAX</code>, each no older than
+      <code>EVENT_FLUSH_INTERVAL_MS</code> plus one write. When the buffer is full the API answers 503 with a
+      <code>Retry-After</code> header and stores nothing, and the Web SDK sends the batch again.
+    </p>
+
+    <h2 id="process-roles">Process roles</h2>
+    <p>
+      <strong>Planned.</strong> Today every API instance migrates the database at start (one at a time, under a database
+      lock) and runs the daily jobs. A later release adds <code>TALEART_MIGRATE</code> and <code>TALEART_JOBS</code>, so a
+      web-only task can start without migrating and a single task can run the migration before a rollout. These variables
+      do not exist yet and are not in the variable table. Until then, run one API instance per database, or accept that
+      each instance migrates and runs jobs.
+    </p>
+
+    <h2 id="sign-in-limits">Sign-in limits across instances</h2>
+    <p>
+      The limits that guard sign-in (password attempts, API-token failures, the per-address limits) count failed attempts in
+      the memory of each API process. With one instance that is exact. With several, each instance keeps its own counters,
+      so an attacker's allowance is multiplied by the number of instances. A shared counter in PostgreSQL
+      (<code>LIMITER_STORE=postgres</code>) is <strong>planned</strong> and not built; until it is, keep one API instance
+      where sign-in must stay strict, or enforce a per-address limit at your proxy or CDN.
+    </p>
+
+    <h2 id="on-prem-unchanged">On-prem stays as it is</h2>
+    <p>
+      None of this changes the Docker install. It needs no object store, no queue and no cache server: PostgreSQL and the
+      local disk are all it needs. The scale choices are opt-in and each one can be turned back to its default.
+    </p>
+
+    <h2 id="free-tier">About the AWS Free Tier</h2>
+    <p>
+      The AWS Free Tier is a credit-based plan, so whether a profile is covered depends on your account's age, its credits
+      and their end date. Check the current terms on the
+      <a href="https://aws.amazon.com/free/faqs/" rel="noopener">AWS Free Tier FAQ</a> on the day you apply. Treat the
+      <code>scale</code> profile as needing a paid plan unless that page says it is covered. Every price on the comparison
+      page carries the date it was verified and a link to its Amazon page.
+    </p>
+  `,
+})
+export class ScaleGuidePage {}

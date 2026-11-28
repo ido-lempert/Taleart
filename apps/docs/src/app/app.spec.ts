@@ -96,6 +96,8 @@ describe('docs app', () => {
 
   it('loads the SDK guides and references only on demand', () => {
     expect(DOCS_PAGES.filter((p) => p.loadComponent).map((p) => p.path)).toEqual([
+      'scale-guide',
+      'profile-comparison',
       'guides/analytics',
       'guides/sign-in-methods',
       'guides/web',
@@ -109,6 +111,7 @@ describe('docs app', () => {
       'reference/ios-sdk',
       'reference/analytics',
       'reference/sign-in-methods',
+      'operator-release-notes',
       'legal/terms',
       'legal/privacy',
       'legal/accessibility',

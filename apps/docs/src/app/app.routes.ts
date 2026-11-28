@@ -105,6 +105,22 @@ export const DOCS_PAGES: ReadonlyArray<
     component: SecurityPage,
   },
   {
+    path: 'scale-guide',
+    label: 'Scale guide',
+    title: 'Scale guide',
+    group: 'Installation',
+    file: 'scale-guide',
+    loadComponent: () => import('./pages/scale-guide').then((m) => m.ScaleGuidePage),
+  },
+  {
+    path: 'profile-comparison',
+    label: 'Profile comparison',
+    title: 'Profile comparison',
+    group: 'Installation',
+    file: 'profile-comparison',
+    loadComponent: () => import('./pages/profile-comparison').then((m) => m.ProfileComparisonPage),
+  },
+  {
     path: 'install',
     label: 'Install a zone',
     title: 'Install a zone',
@@ -335,6 +351,14 @@ export const DOCS_PAGES: ReadonlyArray<
     group: 'Reference',
     file: 'mcp',
     component: McpPage,
+  },
+  {
+    path: 'operator-release-notes',
+    label: 'Operator release notes',
+    title: 'Operator release notes',
+    group: 'Reference',
+    file: 'operator-release-notes',
+    loadComponent: () => import('./pages/operator-release-notes').then((m) => m.OperatorReleaseNotesPage),
   },
   {
     path: 'moving-from-stages',

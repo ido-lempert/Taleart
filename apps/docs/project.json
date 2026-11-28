@@ -12,6 +12,7 @@
     "build": {
       "executor": "@angular/build:application",
       "dependsOn": [
+        "generate-docs-data",
         "build-search-index",
         "^build",
         {
@@ -33,7 +34,10 @@
         "{workspaceRoot}/libs/contract/openapi/openapi.yaml",
         "{workspaceRoot}/libs/contract/src/generated/openapi.json",
         "{workspaceRoot}/libs/contract/src/generated/zone.schema.json",
-        "{workspaceRoot}/libs/web-sdk/src/**/*"
+        "{workspaceRoot}/libs/web-sdk/src/**/*",
+        "{workspaceRoot}/deploy/contract/env-contract.json",
+        "{workspaceRoot}/deploy/contract/schemas/*.json",
+        "{workspaceRoot}/apps/docs/src/content/**/*"
       ],
       "outputs": [
         "{options.outputPath}"
@@ -116,6 +120,14 @@
         }
       }
     },
+    "generate-docs-data": {
+      "// note": "Writes env-table.generated.ts (the Docker page table, from deploy/contract/env-contract.json) and profile-facts.generated.ts (from apps/docs/src/content/profile-facts and bench-results). Exits 1, and so fails the build, on a facts file without region, date, Amazon link or benchmark run id; see scripts/docs-data.mjs.",
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "command": "node apps/docs/scripts/generate-docs-data.mjs"
+      }
+    },
     "build-search-index": {
       "// note": "Builds search-index.json (the docs' search) from the page templates, before the build copies it into the site (build.assets). Reads DOCS_PAGES in app.routes.ts and the pages' inline templates; see scripts/build-search-index.mjs.",
       "executor": "nx:run-commands",
@@ -164,7 +176,12 @@
         "{workspaceRoot}/apps/api/src/app.spec.ts",
         "{workspaceRoot}/apps/docs/public/swagger-ui/*",
         "{workspaceRoot}/libs/contract/openapi/openapi.yaml",
-        "{workspaceRoot}/libs/contract/src/generated/openapi.json"
+        "{workspaceRoot}/libs/contract/src/generated/openapi.json",
+        "{workspaceRoot}/deploy/contract/env-contract.json",
+        "{workspaceRoot}/deploy/contract/schemas/*.json",
+        "{workspaceRoot}/.env.docker.example",
+        "{workspaceRoot}/apps/docs/src/content/**/*",
+        "{workspaceRoot}/apps/docs/scripts/*.mjs"
       ],
       "options": {
         "watch": false

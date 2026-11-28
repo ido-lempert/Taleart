@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { ENV_CONTRACT_VERSION, ENV_TABLE_ROWS } from './env-table.generated';
 
 /**
  * Install with Docker. The commands and the variable table come from docker-compose.yml, .env.docker.example and
@@ -119,30 +120,29 @@ import { RouterLink } from '@angular/router';
     </p>
 
     <h2 id="environment-variables">Environment variables</h2>
-    <p>Set these in <code>.env</code>, next to <code>docker-compose.yml</code>. The file <code>.env.docker.example</code> lists all of them.</p>
+    <p>
+      Set these in <code>.env</code>, next to <code>docker-compose.yml</code>. The file <code>.env.docker.example</code> lists all of them.
+      The table is generated from the environment contract (version {{ contractVersion }}), so it cannot drift from the code. Every variable here can be set in <code>.env</code>. A default of <code>None</code> means there is none: set it yourself (<code>TALEART_URL</code> and <code>POSTGRES_PASSWORD</code> are required).
+      Scope <code>compose</code> means Compose itself reads it; <code>api</code> means Compose passes it to the API. For the scale
+      choices (object storage, buffered events, cache windows) see the <a routerLink="/scale-guide">scale guide</a>.
+    </p>
     <div class="table-wrap" tabindex="0" role="region" aria-label="Environment variables">
       <table id="env-table">
         <thead>
-          <tr><th>Variable</th><th>Required</th><th>Default</th><th>Meaning</th></tr>
+          <tr><th>Variable</th><th>Type</th><th>Default</th><th>Allowed values</th><th>Scope</th><th>Secret</th><th>Meaning</th></tr>
         </thead>
         <tbody>
-          <tr data-env="TALEART_URL"><td><code>TALEART_URL</code></td><td>Yes</td><td>None (the example file sets <code>http://localhost:8080</code>)</td><td>The exact address people open, with no trailing slash. The passkey domain and origin, the public media and SDK URL and the host the dashboard accepts all come from it. <code>https://</code> turns on automatic certificates; <code>http://</code> serves plain HTTP.</td></tr>
-          <tr data-env="TALEART_HTTP_PORT"><td><code>TALEART_HTTP_PORT</code></td><td>No</td><td><code>80</code> (the example file sets <code>8080</code>)</td><td>Host port of the proxy for http.</td></tr>
-          <tr data-env="TALEART_HTTPS_PORT"><td><code>TALEART_HTTPS_PORT</code></td><td>No</td><td><code>443</code> (the example file sets <code>8443</code>)</td><td>Host port of the proxy for https.</td></tr>
-          <tr data-env="POSTGRES_PASSWORD"><td><code>POSTGRES_PASSWORD</code></td><td>Yes</td><td>None</td><td>Password of the <code>taleart</code> database user. Letters and digits are safest, because it goes into a connection URL. Only set it before the first start.</td></tr>
-          <tr data-env="TALEART_SECRET_KEY"><td><code>TALEART_SECRET_KEY</code></td><td>Recommended</td><td>Empty</td><td>32 random bytes, base64. Encrypts the sign-in provider secrets (Google, Apple, OIDC) stored in the database. Keep it: if it is lost, the saved secrets cannot be read. Left empty, the API runs but refuses to save provider secrets.</td></tr>
-          <tr data-env="TALEART_SETUP_PASSWORD"><td><code>TALEART_SETUP_PASSWORD</code></td><td>No</td><td><code>false</code> (the example file sets <code>true</code>)</td><td><code>true</code> lets the first admin set up with a username and password instead of a passkey.</td></tr>
-          <tr data-env="TALEART_SEED_DEMO"><td><code>TALEART_SEED_DEMO</code></td><td>No</td><td><code>false</code> (the example file sets <code>true</code>)</td><td><code>true</code> makes the <a routerLink="/demo-data">demo project</a> for the first admin right after setup. Quick try only; once, and only on an install with no other user.</td></tr>
-          <tr data-env="TALEART_VERSION"><td><code>TALEART_VERSION</code></td><td>No</td><td><code>local</code></td><td><code>local</code> builds the images here. <code>latest</code> or a version such as <code>0.1.0</code> pulls <code>lempert/taleart-api</code> and <code>lempert/taleart-dashboard</code> from Docker Hub (run <code>docker compose pull</code> first).</td></tr>
-          <tr data-env="TRUST_PROXY"><td><code>TRUST_PROXY</code></td><td>No</td><td><code>1</code></td><td>How many proxies in front of the API are trusted for <code>X-Forwarded-For</code>: a number of hops, or a list of addresses. 1 is the bundled proxy; 2 when your own proxy sits in front of it. Used for the per-visitor rate limit.</td></tr>
-          <tr data-env="DELIVERY_RATE_LIMIT_BURST"><td><code>DELIVERY_RATE_LIMIT_BURST</code></td><td>No</td><td>Empty (built-in default)</td><td>Delivery API requests a visitor may make at once. <code>0</code> turns the limit off.</td></tr>
-          <tr data-env="DELIVERY_RATE_LIMIT_PER_SECOND"><td><code>DELIVERY_RATE_LIMIT_PER_SECOND</code></td><td>No</td><td>Empty (built-in default)</td><td>Delivery API requests per second per visitor.</td></tr>
-          <tr data-env="DATABASE_POOL_MAX"><td><code>DATABASE_POOL_MAX</code></td><td>No</td><td><code>20</code></td><td>Database connections the API holds.</td></tr>
-          <tr data-env="SDK_BUILDS_KEPT"><td><code>SDK_BUILDS_KEPT</code></td><td>No</td><td><code>5</code></td><td>How many Web SDK builds stay at their pinned URLs (2 to 100).</td></tr>
-          <tr data-env="MEDIA_CACHE_SECONDS"><td><code>MEDIA_CACHE_SECONDS</code></td><td>No</td><td><code>0</code></td><td>Seconds a CDN or browser may reuse public media without asking. <code>0</code> asks every time. Unpublished media can stay visible for up to twice this, plus 30 s.</td></tr>
-          <tr data-env="DELIVERY_CACHE_SECONDS"><td><code>DELIVERY_CACHE_SECONDS</code></td><td>No</td><td><code>0</code></td><td>Seconds a CDN or browser may reuse a Delivery zone answer without an external user ID. <code>0</code> means no reuse. A schedule start or end, a pause, an unpublish or a revoked key can show up to this many seconds late.</td></tr>
-          <tr data-env="TALEART_API_PORT"><td><code>TALEART_API_PORT</code></td><td>No</td><td><code>3333</code></td><td>Only with the external-proxy file: the loopback port of the api.</td></tr>
-          <tr data-env="TALEART_DASHBOARD_PORT"><td><code>TALEART_DASHBOARD_PORT</code></td><td>No</td><td><code>4000</code></td><td>Only with the external-proxy file: the loopback port of the dashboard.</td></tr>
+          @for (row of envRows; track row.name) {
+            <tr [attr.data-env]="row.name">
+              <td><code>{{ row.name }}</code></td>
+              <td>{{ row.type }}</td>
+              <td>{{ row.default }}</td>
+              <td>{{ row.allowed }}</td>
+              <td>{{ row.scope }}</td>
+              <td>{{ row.secret ? 'Yes' : 'No' }}</td>
+              <td>{{ row.meaning }}</td>
+            </tr>
+          }
         </tbody>
       </table>
     </div>
@@ -262,6 +262,8 @@ import { RouterLink } from '@angular/router';
   `,
 })
 export class DockerPage {
+  protected readonly envRows = ENV_TABLE_ROWS;
+  protected readonly contractVersion = ENV_CONTRACT_VERSION;
   protected readonly quickTry = `git clone <this repository> taleart && cd taleart
 docker compose --env-file .env.docker.example up -d --build`;
 
