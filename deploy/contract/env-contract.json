@@ -1,5 +1,5 @@
 {
-  "contractVersion": "1.0.0",
+  "contractVersion": "1.1.0",
   "description": "Every environment variable the TaleArt API, dashboard server and Compose files use (spine AD-19). Scopes: api, dashboard, entrypoint, compose, test, client. A variable with composePass false is set inside the container (image ENV or entrypoint), never passed from the host shell by Compose.",
   "prefixes": [
     "TALEART_",
