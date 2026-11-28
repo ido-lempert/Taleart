@@ -28,15 +28,10 @@ import {
   sendMediaStream,
 } from './media';
 import { withTags } from './tale-groups.router';
+import { logLine } from './request-context';
 
 function logError(msg: string, err: unknown): void {
-  console.log(
-    JSON.stringify({
-      level: 'error',
-      msg,
-      error: err instanceof Error ? { name: err.name, message: err.message, stack: err.stack } : String(err),
-    }),
-  );
+  logLine('error', msg, err);
 }
 
 // Deletes a replaced or removed cover's file unless a tale or another cover,

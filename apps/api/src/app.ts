@@ -43,6 +43,9 @@ import { siteKeyRouter } from './http/site-key.router';
 import { userListsRouter, type UserListOptions } from './http/user-lists.router';
 import { zonesRouter } from './http/zones.router';
 import { MCP_MESSAGE_BODY_LIMIT, MCP_PATH, mcpRouter, type McpOptions } from './http/mcp.router';
+import { createMetrics, METRICS_PATH, type MetricsOptions } from './http/metrics';
+import { readyChecks, readyHandler } from './http/ready';
+import { requestContext, restoreRequestContext } from './http/request-context';
 
 /** Management API base path (AD-2, versioned per the spine conventions). */
 export const MANAGEMENT_API_BASE = '/api/v1';
@@ -113,6 +116,20 @@ export type { ProjectMediaOptions } from './http/project-media.router';
 export type { UserListOptions } from './http/user-lists.router';
 export type { McpOptions } from './http/mcp.router';
 
+/** Operability (spine AD-25): what an instance behind a load balancer adds to the plain API. */
+export interface AppOperability {
+  /** TALEART_METRICS=on with its token: serves `/metrics`. Left out or null, the path answers 404. */
+  metrics?: MetricsOptions | null;
+}
+
+/** The key of `app.locals` that holds the function main.ts calls on shutdown to end open MCP streams. */
+const CLOSE_MCP_STREAMS = 'closeMcpStreams';
+
+/** Ends every open MCP SSE stream of an app built by {@link createApp}; a no-op when MCP is off. */
+export function closeMcpStreams(app: express.Express): void {
+  (app.locals[CLOSE_MCP_STREAMS] as (() => void) | undefined)?.();
+}
+
 // Builds the API. Takes its pool, frame-type registry, media storage, passkey
 // verifier so tests can point it at a real database, their own frame types, a
 // temporary folder and a fake authenticator.
@@ -127,6 +144,7 @@ export function createApp(
   sdk: Partial<SdkFiles> = {},
   userLists: UserListOptions = {},
   mcp: McpOptions = {},
+  operability: AppOperability = {},
 ): express.Express {
   const publicApiUrl = urls.publicApiUrl ?? 'http://localhost:3333';
   const limiterStore = auth.limiterStore ?? new MemoryLimiterStore();
@@ -143,6 +161,11 @@ export function createApp(
   const app = express();
   // Hide the framework's X-Powered-By header.
   app.disable('x-powered-by');
+  // First of all, so every later line of a request, error handlers included, carries its id (AD-25): the
+  // id (from the proxy or generated) is set on the response, one access-log line is written when the
+  // response is done, and the request is counted when metrics are on.
+  const metrics = operability.metrics ? createMetrics(pool, operability.metrics) : null;
+  app.use(requestContext(metrics?.observe));
   // A tale document may be up to 128 KB (AD-15), over express.json()'s 100 KB default. Its route
   // reads its body first, with a larger limit, and the parser below then leaves that body as it is.
   // Being a route, it matches as the routers do: in any case, with or without a trailing slash.
@@ -162,6 +185,8 @@ export function createApp(
       ? next()
       : req.path === `${MANAGEMENT_API_BASE}${MCP_PATH}/messages` ? mcpJson(req, res, next) : json(req, res, next),
   );
+  // A body parser resumes outside the request's logging context: re-enter it (AD-25).
+  app.use(restoreRequestContext);
 
   // The dashboard reaches the API through its dev proxy, on its own origin, so
   // cookies are same-origin. CORS stays open for other callers, never with credentials.
@@ -184,6 +209,8 @@ export function createApp(
     const body: Health = { status: 'ok' };
     res.json(body);
   });
+  // Readiness, for a load balancer: the database and storage answer (health above has no dependency).
+  v1.get('/ready', readyHandler(readyChecks(pool, storage)));
   // Sign-in, sign-out, setup and invitations read cookies only: a request with an Authorization header
   // (an API token) is refused there, so a token never starts, ends or stands in for a session.
   // The sign-in method routes (password sign-in, reset links, the account's and the admins' methods)
@@ -238,7 +265,11 @@ export function createApp(
   v1.use(requireCaller(pool, { tokenGuessLimit: auth.tokenGuessLimit, limiterStore }));
   // The MCP server (TALEART_MCP, on by default): the Management API's operations as tools, over SSE, for a
   // token only. With the kill switch off it is not mounted, so its paths answer 404 like any unknown path.
-  if (mcp.enabled !== false) v1.use(MCP_PATH, mcpRouter(openapiDocument, mcp));
+  if (mcp.enabled !== false) {
+    const mcpRoutes = mcpRouter(openapiDocument, mcp);
+    app.locals[CLOSE_MCP_STREAMS] = () => mcpRoutes.closeStreams();
+    v1.use(MCP_PATH, mcpRoutes);
+  }
   // Personal API tokens: a passkey session only.
   v1.use('/api-tokens', apiTokensRouter(pool));
   // The signed-in user's own preferences (the dashboard appearance): a passkey session only.
@@ -283,6 +314,9 @@ export function createApp(
   // The Web SDK bundle for host pages and the test page that renders one zone with it (epic UX
   // rework R13): public, no session and no key.
   app.use(SDK_BASE, rateLimit(PUBLIC_READ_RATE_LIMIT), sdkRouter(sdkFiles, publicApiUrl, sdkServed));
+
+  // Prometheus text, only with TALEART_METRICS=on and then only for the token; off, no route exists and it is a 404.
+  if (metrics) app.get(METRICS_PATH, metrics.handler);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

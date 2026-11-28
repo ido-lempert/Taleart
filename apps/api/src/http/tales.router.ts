@@ -34,15 +34,10 @@ import { authorizeParam } from './authorize';
 import { HttpError } from './errors';
 import { declaredMediaType, matchesMagicNumber, mediaExtension, sendMediaStream } from './media';
 import { requiredName, requiredSchedule, requiredSettableStatus } from './validation';
+import { logLine } from './request-context';
 
 function logError(msg: string, err: unknown): void {
-  console.log(
-    JSON.stringify({
-      level: 'error',
-      msg,
-      error: err instanceof Error ? { name: err.name, message: err.message, stack: err.stack } : String(err),
-    }),
-  );
+  logLine('error', msg, err);
 }
 
 /** The largest document revision: the stored column is a PostgreSQL integer. */

@@ -113,7 +113,10 @@ The docs site lists the same variables in a table generated from `deploy/contrac
 | `TALEART_VERSION` | no | `local` | Tag of the images. `local` builds them here; `latest` or a version (`0.1.0`) pulls `lempert/taleart-api` and `lempert/taleart-dashboard` from Docker Hub (run `docker compose pull` first). |
 | `TRUST_PROXY` | no | `1` | Proxies in front of the API (hop count or addresses); used for per-address rate limits. |
 | `DELIVERY_RATE_LIMIT_BURST`, `DELIVERY_RATE_LIMIT_PER_SECOND` | no | built-in | Delivery API limit per visitor; burst `0` turns it off. |
-| `DATABASE_POOL_MAX` | no | `20` | Database connections the API holds. |
+| `DATABASE_POOL_MAX` | no | `20` | Database connections the API holds. Instances x this value must stay at or under the database's `max_connections`, less the connections kept for admin tools and the migration run (about 5 to 10). |
+| `DATABASE_SSL_CA` | no | empty | A custom root certificate for the database's TLS: a PEM file path in the container, or the PEM text. TLS itself is set with `sslmode` in `DATABASE_URL`. A bad value stops the API at start. |
+| `TALEART_METRICS` | no | `off` | `on` serves Prometheus metrics at `/metrics` for the bearer token in `TALEART_METRICS_TOKEN`; `off` leaves it a 404. `on` without a token stops the API at start. |
+| `TALEART_METRICS_TOKEN` | with metrics on | empty | The bearer token a scrape of `/metrics` sends. Use a long random value. |
 | `SDK_BUILDS_KEPT` | no | `5` | Web SDK builds kept at their pinned URLs. |
 | `MEDIA_STORAGE` | no | `disk` | `disk` keeps media in the `media` volume. `s3` keeps it in an S3 bucket: set `S3_BUCKET` and `S3_REGION`, optionally `S3_ENDPOINT` (an S3-compatible store; path-style addressing) and `S3_PREFIX` (a folder in the bucket). The bucket must stay private: the API decides what is public and streams the file. AWS credentials come from the standard AWS chain (`AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` set on the `api` service, or an instance, task or pod role); TaleArt has no variable for them. |
 | `MEDIA_CACHE_SECONDS` | no | `0` | Seconds a CDN or browser may reuse public media without asking (`Cache-Control: public, max-age=N, stale-while-revalidate=N`). `0` revalidates on every use. Unpublished media can stay visible for up to N plus N seconds in a cache, plus the API's 30 s publication cache. |
@@ -123,13 +126,13 @@ The API also reads `PROJECT_MEDIA_MAX_FILES`, `PROJECT_MEDIA_MAX_BYTES`, `RP_ID`
 `PUBLIC_API_URL` (the last three are derived from `TALEART_URL`; set them in `docker-compose.yml` under `api`
 only to override).
 
-## Data and volumes
-
-| Volume | Holds |
 ## Facts for the docs
 
 The docs show a price or a capacity number only from a validated facts file. Put a profile's `profile-facts.json` in `apps/docs/src/content/profile-facts/` (one file per profile) and the bench result files it cites in `apps/docs/src/content/bench-results/`. The docs build (`nx run docs:generate-docs-data`) fails when a figure lacks its region, the date it was verified, an Amazon (amazon.com or amazonaws.com) link, or, for capacity, a benchmark run id found in one of those bench results. With no files the docs publish no figures and say "Not measured yet".
 
+## Data and volumes
+
+| Volume | Holds |
 | --- | --- |
 | `taleart_db-data` | the PostgreSQL data |
 | `taleart_media` | uploaded media files (`/data/media` in the api) |

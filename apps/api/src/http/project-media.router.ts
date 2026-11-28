@@ -16,15 +16,10 @@ import type { Pool } from 'pg';
 import { authorizeParam, caller } from './authorize';
 import { HttpError } from './errors';
 import { declaredMediaType, etagMatches, matchesMagicNumber, mediaExtension, sendMediaStream } from './media';
+import { logLine } from './request-context';
 
 function logError(msg: string, err: unknown): void {
-  console.log(
-    JSON.stringify({
-      level: 'error',
-      msg,
-      error: err instanceof Error ? { name: err.name, message: err.message, stack: err.stack } : String(err),
-    }),
-  );
+  logLine('error', msg, err);
 }
 
 // The roles that upload media (R5): admins and content managers.

@@ -1,10 +1,25 @@
 {
-  "contractVersion": "1.1.0",
+  "contractVersion": "1.2.0",
   "description": "Every environment variable the TaleArt API, dashboard server and Compose files use (spine AD-19). Scopes: api, dashboard, entrypoint, compose, test, client. A variable with composePass false is set inside the container (image ENV or entrypoint), never passed from the host shell by Compose.",
   "prefixes": [
     "TALEART_",
     "TALE_"
   ],
+  "endpoints": {
+    "health": {
+      "path": "/api/v1/health",
+      "description": "Liveness: 200 {status:ok} while the process answers; no dependency is checked."
+    },
+    "ready": {
+      "path": "/api/v1/ready",
+      "description": "Readiness for a load balancer: 200 {status:ok} when the database and storage answer, else 503 {status:unavailable, checks:{...}} naming which failed."
+    },
+    "metrics": {
+      "path": "/metrics",
+      "enabledBy": "TALEART_METRICS",
+      "description": "Prometheus text, only with TALEART_METRICS=on and then only for the bearer token in TALEART_METRICS_TOKEN; a 404 otherwise."
+    }
+  },
   "variables": [
     {
       "name": "DATABASE_URL",
@@ -33,7 +48,18 @@
       },
       "secret": false,
       "derived": false,
-      "description": "Connections the API's pool holds. The import worker's media copies use at most this less 6 at once, so the\ndashboard's requests keep connections while an import runs."
+      "description": "Connections the API's pool holds. The import worker's media copies use at most this less 6 at once, so the\ndashboard's requests keep connections while an import runs.\nSum rule: instances x DATABASE_POOL_MAX must stay at or under the database's max_connections, less the connections kept for\nadmin tools and for the migration run (reserve about 5 to 10)."
+    },
+    {
+      "name": "DATABASE_SSL_CA",
+      "type": "string",
+      "scope": [
+        "api"
+      ],
+      "secret": false,
+      "derived": false,
+      "composePass": true,
+      "description": "A custom root certificate for the database's TLS: the path of a PEM file in the container, or the PEM text itself (starting -----BEGIN).\nTLS itself is set in DATABASE_URL with sslmode (require, verify-full, no-verify); with a CA the server is verified against it, except with sslmode=no-verify.\nAn unreadable file or a value that is neither stops the API at start. Unset: the connection is built as before."
     },
     {
       "name": "PORT",
@@ -255,6 +281,36 @@
       "secret": false,
       "derived": false,
       "description": "The MCP server (/api/v1/mcp/sse, for MCP clients such as Claude Code, with an API token): on by default.\n`off` turns it off for the whole install: its paths answer 404. Any other value stops the API at start."
+    },
+    {
+      "name": "TALEART_METRICS",
+      "type": "enum",
+      "scope": [
+        "api"
+      ],
+      "values": [
+        "on",
+        "off"
+      ],
+      "defaults": {
+        "code": "off",
+        "compose": ""
+      },
+      "secret": false,
+      "derived": false,
+      "composePass": true,
+      "description": "`on` serves Prometheus metrics at /metrics, for the bearer token in TALEART_METRICS_TOKEN. `off` (the default) leaves /metrics a 404.\n`on` without a token stops the API at start; any other value stops it too."
+    },
+    {
+      "name": "TALEART_METRICS_TOKEN",
+      "type": "string",
+      "scope": [
+        "api"
+      ],
+      "secret": true,
+      "derived": false,
+      "composePass": true,
+      "description": "The bearer token a Prometheus scrape of /metrics sends (Authorization: Bearer <token>). Needed when TALEART_METRICS=on. Use a long random value, for example openssl rand -hex 32."
     },
     {
       "name": "EVENT_SINK",

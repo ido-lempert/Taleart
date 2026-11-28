@@ -66,6 +66,7 @@ import {
   UserListProjectNotFoundError,
 } from '@taleart/server-targeting';
 import type express from 'express';
+import { logLine } from './request-context';
 
 /** An error that maps directly to an HTTP status and the standard error body. */
 export class HttpError extends Error {
@@ -228,12 +229,6 @@ export const errorHandler: express.ErrorRequestHandler = (err, req, res, _next) 
     res.status(400).json(errorBody(ErrorCodes.validationFailed, 'Request body is not valid JSON'));
     return;
   }
-  console.log(
-    JSON.stringify({
-      level: 'error',
-      msg: 'unhandled error',
-      error: err instanceof Error ? { name: err.name, message: err.message, stack: err.stack } : String(err),
-    }),
-  );
+  logLine('error', 'unhandled error', err);
   res.status(500).json(errorBody(ErrorCodes.internalError, 'Internal error'));
 };

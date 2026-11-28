@@ -23,6 +23,7 @@ import type { Pool } from 'pg';
 import { accessibleScope, authorize, authorizeParam } from './authorize';
 import { HttpError } from './errors';
 import { requiredString } from './validation';
+import { jsonLine } from './request-context';
 
 /**
  * Zones with their visibility (epic UX rework R7): the zones module stores them, the tales module
@@ -42,9 +43,7 @@ async function withZoneVisibility<Z extends Pick<Zone, 'id' | 'firstVisibleAt'>>
   try {
     marked = await markZonesFirstVisible(pool, firstTime);
   } catch (err) {
-    console.warn(
-      JSON.stringify({ level: 'warn', msg: 'Could not record zones as first visible', zoneIds: firstTime, error: String(err) }),
-    );
+    console.warn(jsonLine('warn', 'Could not record zones as first visible', String(err), { zoneIds: firstTime }));
   }
   return read.map((zone) => ({ ...zone, firstVisibleAt: zone.firstVisibleAt ?? marked.get(zone.id) ?? null }));
 }

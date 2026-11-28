@@ -96,6 +96,27 @@ describe('the contract file', () => {
     expect(custom).toEqual([...CUSTOM_VARIABLES].sort());
   });
 
+  it('pins the probe and scrape paths and the operability variables (spine AD-25)', () => {
+    expect(contract.contractVersion).toBe('1.2.0');
+    expect(contract.endpoints).toMatchObject({
+      health: { path: '/api/v1/health' },
+      ready: { path: '/api/v1/ready' },
+      metrics: { path: '/metrics', enabledBy: 'TALEART_METRICS' },
+    });
+    for (const endpoint of Object.values(contract.endpoints ?? {})) {
+      expect(endpoint.path).toMatch(/^\//);
+      expect(endpoint.description).not.toBe('');
+      if (endpoint.enabledBy) expect(names.has(endpoint.enabledBy), endpoint.enabledBy).toBe(true);
+    }
+    const byName = new Map(contract.variables.map((v) => [v.name, v]));
+    expect(byName.get('TALEART_METRICS_TOKEN')).toMatchObject({ secret: true, scope: ['api'], composePass: true });
+    expect(byName.get('TALEART_METRICS')).toMatchObject({ type: 'enum', values: ['on', 'off'], composePass: true });
+    expect(byName.get('DATABASE_SSL_CA')).toMatchObject({ scope: ['api'], composePass: true });
+    expect(byName.get('DATABASE_POOL_MAX')?.description).toContain('max_connections');
+    expect(validateEnv({ TALEART_METRICS: 'maybe' }, contract).errors[0]).toContain('TALEART_METRICS');
+    expect(validateEnv({ TALEART_METRICS: 'on', TALEART_METRICS_TOKEN: 'secret-value' }, contract)).toEqual({ errors: [], warnings: [] });
+  });
+
   it('lists the client-only variables with scope client, so they are known and silent', () => {
     const client = contract.variables.filter((v) => v.scope.includes('client')).map((v) => v.name);
     expect(client.sort()).toEqual(['TALEART_API_URL', 'TALEART_CONFIG_DIR', 'TALEART_NO_INPUT', 'TALEART_PROJECT', 'TALEART_TOKEN']);

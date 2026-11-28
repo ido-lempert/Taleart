@@ -11,7 +11,7 @@ import {
   setTestElementTypesEnabled,
 } from '@taleart/server-tales';
 import { loadFrameTypeRegistry } from '@taleart/server-zones';
-import { createApp, MANAGEMENT_API_BASE } from './app';
+import { closeMcpStreams, createApp, MANAGEMENT_API_BASE } from './app';
 import { seedDemoOnSetup } from './demo-seed';
 import { USER_LIST_UPLOAD_DEADLINE_MS } from './http/user-lists.router';
 import { defaultSdkFiles, hasKeptBuilds, sdkBuildsFromEnv, webSdkFileFromEnv } from './http/sdk.router';
@@ -22,19 +22,16 @@ import { cacheSecondsFromEnv } from './http/media';
 import { ADDRESS_BACKSTOP_FACTOR, deliveryRateLimitFromEnv, trustProxyFromEnv } from './http/rate-limit';
 import { MCP_ENV, mcpEnabledFromEnv } from './http/mcp.router';
 import { type EnvContract, validateEnv } from './env-contract';
+import { logLine } from './http/request-context';
+import { METRICS_ENV, metricsFromEnv } from './http/metrics';
+import { createShutdown, SHUTDOWN_DEADLINE_MS } from './shutdown';
 
 /** How long a request may take to arrive whole (server.requestTimeout); above every upload deadline. */
 const REQUEST_TIMEOUT_MS = 300_000;
 if (USER_LIST_UPLOAD_DEADLINE_MS >= REQUEST_TIMEOUT_MS) throw new Error('The user list upload deadline must be under the request timeout');
 
-// Structured JSON to stdout, one line per entry (spine logging convention).
-function log(level: 'info' | 'warn' | 'error', msg: string, err?: unknown): void {
-  const entry: Record<string, unknown> = { level, msg };
-  if (err !== undefined) {
-    entry['error'] = err instanceof Error ? { name: err.name, message: err.message, stack: err.stack } : String(err);
-  }
-  console.log(JSON.stringify(entry));
-}
+// Structured JSON to stdout, one line per entry (spine logging convention); inside a request the line also carries its id.
+const log = logLine;
 
 async function start(): Promise<void> {
   // Emoji elements are checked with the RegExp v flag (Node.js 22 or later); without it the API does not start.
@@ -64,6 +61,8 @@ async function start(): Promise<void> {
   // The element-type registry's test-only types (Tale Studio R8): accepted only with
   // TALE_TEST_ELEMENT_TYPES=on, which is refused in production.
   configureTestElementTypes(process.env, setTestElementTypesEnabled, (msg) => log('warn', msg));
+  // TALEART_METRICS=on needs TALEART_METRICS_TOKEN: read before the database, so a missing token stops the start.
+  const metrics = metricsFromEnv(process.env);
   const pool = createPool();
   await migrate(pool);
   // The build copies libs/contract/frame-types next to main.js. Read at every
@@ -182,7 +181,9 @@ async function start(): Promise<void> {
     sdk,
     {},
     { enabled: mcpEnabled, apiBase: `http://127.0.0.1:${port}${MANAGEMENT_API_BASE}` },
+    { metrics },
   );
+  log('info', metrics ? `Metrics on at /metrics, for the bearer token (${METRICS_ENV}=on)` : `Metrics off (${METRICS_ENV}=off)`);
   if (trustProxy !== undefined) {
     app.set('trust proxy', trustProxy);
     log('info', `Trusting X-Forwarded-For from ${JSON.stringify(trustProxy)}`);
@@ -217,26 +218,17 @@ async function start(): Promise<void> {
   void purgeAnalytics();
   setInterval(purgeAnalytics, 24 * 60 * 60 * 1000).unref();
 
-  // On shutdown the API stops taking requests first, then has SHUTDOWN_DEADLINE_MS to finish the requests in progress.
-  const SHUTDOWN_DEADLINE_MS = 20_000;
-  let stopping = false;
-  const shutdown = async (signal: string) => {
-    if (stopping) return;
-    stopping = true;
-    log('info', `Stopping on ${signal}`);
-    const closed = new Promise<void>((resolve) => server.close(() => resolve()));
-    server.closeIdleConnections();
-    const deadline = new Promise<'deadline'>((resolve) => setTimeout(() => resolve('deadline'), SHUTDOWN_DEADLINE_MS).unref());
-    const outcome = await Promise.race([closed.then(() => 'stopped' as const), deadline]);
-    if (outcome === 'deadline') {
-      log('error', `Shutdown deadline of ${SHUTDOWN_DEADLINE_MS} ms passed; exiting with work in progress`);
-      await eventSink.close().catch((err) => log('error', 'analytics event flush failed', err));
-      process.exit(1);
-    }
-    await eventSink.close();
-    await pool.end();
-    process.exit(0);
-  };
+  // On shutdown the API stops taking requests first, ends the open MCP streams, then has SHUTDOWN_DEADLINE_MS
+  // (20 s) to finish the requests in progress (spine AD-25).
+  const shutdown = createShutdown({
+    server,
+    closeStreams: () => closeMcpStreams(app),
+    flush: () => eventSink.close(),
+    release: () => pool.end(),
+    log,
+    exit: (code) => process.exit(code),
+    deadlineMs: SHUTDOWN_DEADLINE_MS,
+  });
   for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     process.once(signal, () => {
       shutdown(signal).catch((err) => {

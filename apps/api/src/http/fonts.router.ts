@@ -29,15 +29,10 @@ import type { Pool } from 'pg';
 import { authorizeParam, caller } from './authorize';
 import { HttpError } from './errors';
 import { etagMatches } from './media';
+import { logLine } from './request-context';
 
 function logError(msg: string, err: unknown): void {
-  console.log(
-    JSON.stringify({
-      level: 'error',
-      msg,
-      error: err instanceof Error ? { name: err.name, message: err.message, stack: err.stack } : String(err),
-    }),
-  );
+  logLine('error', msg, err);
 }
 
 const TOO_LARGE = `A font file is at most ${MAX_FONT_BYTES / 1024} KB`;

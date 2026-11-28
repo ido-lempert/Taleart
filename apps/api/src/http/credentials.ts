@@ -16,6 +16,7 @@ import type { Pool } from 'pg';
 import { readCookie } from './cookies';
 import { errorBody, HttpError } from './errors';
 import { failureRuleOf, rateLimitClient, type RateLimitOptions } from './rate-limit';
+import { jsonLine } from './request-context';
 
 /**
  * How a Management API request authenticated (epic developer experience 10.1): a passkey session
@@ -104,7 +105,7 @@ export function requireCaller(pool: Pool, options: CallerOptions = {}): RequestH
     // Best effort: the request does not wait for it.
     void touchApiToken(pool, { tokenId: found.tokenId, lastUsedAt: null }, t).catch((err: unknown) => {
       touched.delete(found.tokenId);
-      console.warn(JSON.stringify({ level: 'warn', msg: 'Could not record an API token as used', error: String(err) }));
+      console.warn(jsonLine('warn', 'Could not record an API token as used', String(err)));
     });
   };
 

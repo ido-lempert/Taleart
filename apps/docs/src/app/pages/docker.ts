@@ -224,6 +224,94 @@ import { ENV_CONTRACT_VERSION, ENV_TABLE_ROWS } from './env-table.generated';
       <em>healthy</em>. The proxy starts only after the api and the dashboard are healthy. API logs are structured JSON, one line per entry.
     </p>
 
+    <h2 id="operating-an-instance">Operating an instance</h2>
+    <p>These apply to every API instance, one behind the bundled proxy or many behind a load balancer.</p>
+
+    <h3 id="health-and-readiness">Health and readiness</h3>
+    <p>
+      <code>/api/v1/health</code> is liveness: it answers 200 while the process runs and checks nothing else. Use it to restart a
+      stuck process. <code>/api/v1/ready</code> is readiness: it asks the database (<code>SELECT 1</code>) and the media storage, and
+      answers 200 when both answer. When one does not, it answers 503 with a body that names which check failed
+      (<code>checks.database</code> or <code>checks.storage</code>, each <code>ok</code> or <code>failed</code>); the reason is in the API log, not
+      in the answer. Point a load balancer's health check at <code>/api/v1/ready</code>, so an instance without a database gets no traffic,
+      and keep <code>/api/v1/health</code> for the container's own check. Neither path needs a session or a token.
+    </p>
+
+    <h3 id="request-ids-and-the-access-log">Request ids and the access log</h3>
+    <p>
+      Every request gets an id, returned in the <code>X-Request-Id</code> response header and added as <code>requestId</code> to every log line
+      of that request, error lines included. If your proxy or load balancer already sends <code>X-Request-Id</code>, the API keeps it when it is
+      1 to 128 letters, digits, dots, underscores or hyphens; any other value is replaced by a generated id. Pass the header on from your
+      proxy and one id follows a request from the edge to the API log.
+    </p>
+    <p>
+      The API writes one JSON line per request when the response is done, with the fields below. It never logs the query string, the
+      <code>Authorization</code> header or a token. The probe paths <code>/api/v1/health</code>, <code>/api/v1/ready</code> and
+      <code>/metrics</code> are not logged, so a load balancer does not fill the log.
+    </p>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Access log fields">
+      <table id="access-log-table">
+        <thead>
+          <tr><th>Field</th><th>Value</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code>level</code>, <code>msg</code></td><td><code>info</code> and <code>request</code></td></tr>
+          <tr><td><code>requestId</code></td><td>The request's id.</td></tr>
+          <tr><td><code>method</code></td><td>The HTTP method.</td></tr>
+          <tr><td><code>route</code></td><td>The route pattern, such as <code>/api/v1/zones/:zoneId</code>, not the address that was asked; <code>unmatched</code> when no route matched.</td></tr>
+          <tr><td><code>status</code></td><td>The HTTP status code.</td></tr>
+          <tr><td><code>durationMs</code></td><td>Milliseconds from the request's arrival to the end of the response.</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3 id="metrics">Metrics</h3>
+    <p>
+      The API can serve Prometheus metrics at <code>/metrics</code>. It is off by default and the path answers 404. Set
+      <code>TALEART_METRICS=on</code> and <code>TALEART_METRICS_TOKEN</code> to a long random value (<code>openssl rand -hex 32</code>) to turn it
+      on; a scrape then sends <code>Authorization: Bearer &lt;token&gt;</code>, and any other request gets 401. With <code>on</code> and no token the
+      API does not start. The bundled proxy does not send <code>/metrics</code> to the api; scrape the api service on the Compose network
+      (<code>api:3333</code>) or on the loopback port of the external-proxy file, not over the public address.
+    </p>
+    <pre tabindex="0" role="region" aria-label="Prometheus scrape configuration"><code class="language-yaml">{{ scrapeConfig }}</code></pre>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Metrics">
+      <table id="metrics-table">
+        <thead>
+          <tr><th>Metric</th><th>Kind</th><th>Labels</th><th>Meaning</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code>taleart_http_requests_total</code></td><td>Counter</td><td><code>route</code>, <code>method</code>, <code>status</code> (<code>2xx</code>)</td><td>Requests handled, by route pattern. The probe paths are counted here.</td></tr>
+          <tr><td><code>taleart_http_request_duration_seconds</code></td><td>Histogram</td><td><code>route</code>, <code>method</code>, <code>status</code></td><td>Request duration in seconds.</td></tr>
+          <tr><td><code>taleart_db_pool_total</code></td><td>Gauge</td><td>None</td><td>Connections the database pool holds, idle and in use.</td></tr>
+          <tr><td><code>taleart_db_pool_idle</code></td><td>Gauge</td><td>None</td><td>Idle connections in the pool.</td></tr>
+          <tr><td><code>taleart_db_pool_waiting</code></td><td>Gauge</td><td>None</td><td>Requests waiting for a connection. A value above 0 for long means the pool is too small or the database too slow.</td></tr>
+          <tr><td><code>process_*</code>, <code>nodejs_*</code></td><td>Various</td><td>None</td><td>The usual process and Node.js runtime metrics: CPU, memory, event loop lag, garbage collection.</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3 id="shutdown">Shutdown</h3>
+    <p>
+      On <code>SIGTERM</code> (what <code>docker stop</code> and a rolling deploy send) the API stops accepting connections, ends any open MCP
+      streams, which would otherwise hold it open, and lets the requests in progress finish. It then flushes buffered analytics events
+      and exits 0. The deadline is 20 seconds: after that it exits 1 and logs that it left work in progress. Give the container a stop
+      timeout of at least 30 seconds (<code>stop_grace_period</code> in Compose, which defaults to 10 seconds).
+    </p>
+
+    <h3 id="database-tls-and-the-pool">Database TLS and the connection pool</h3>
+    <p>
+      TLS to the database is set in <code>DATABASE_URL</code> with <code>sslmode</code> (<code>require</code>, <code>verify-full</code>,
+      <code>no-verify</code>). For a database whose certificate is signed by a root your system does not know, such as an RDS or corporate
+      CA, set <code>DATABASE_SSL_CA</code> to the path of the PEM file inside the api container (mount it as a volume) or to the PEM text itself. The
+      server is then verified against that root, except with <code>sslmode=no-verify</code>. A path that cannot be read, or a value that is neither
+      a file nor starts with <code>-----BEGIN</code>, stops the API at start with a message naming the variable. The bundled <code>db</code> service needs none of this.
+    </p>
+    <p>
+      <code>DATABASE_POOL_MAX</code> is the connections one API instance holds. Keep the sum within the database:
+      instances × <code>DATABASE_POOL_MAX</code> ≤ the database's <code>max_connections</code>, less the connections kept for admin tools and
+      for the migration run (about 5 to 10). With the default of 20, three instances hold up to 60.
+    </p>
+
     <h2 id="stopping-and-resetting">Stopping and resetting</h2>
     <pre tabindex="0" role="region" aria-label="Stop and reset commands"><code class="language-sh">{{ stop }}</code></pre>
     <p>
@@ -302,6 +390,15 @@ docker compose up -d --build`;
   protected readonly logs = `docker compose logs -f api            # structured JSON, one line per entry
 docker compose logs -f proxy dashboard
 docker compose ps`;
+
+  protected readonly scrapeConfig = `scrape_configs:
+  - job_name: taleart
+    metrics_path: /metrics
+    authorization:
+      type: Bearer
+      credentials: <the value of TALEART_METRICS_TOKEN>
+    static_configs:
+      - targets: ['api:3333']`;
 
   protected readonly stop = `docker compose down       # stops; data stays in the volumes
 docker compose down -v    # stops AND DELETES the database, media and certificates`;

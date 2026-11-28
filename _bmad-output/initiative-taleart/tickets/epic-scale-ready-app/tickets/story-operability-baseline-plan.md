@@ -3,7 +3,7 @@ title: 'Operability baseline'
 type: 'feature'
 ticket: '4'
 created: '2026-11-28'
-status: in-review
+status: built
 baseline_revision: 'b7fde2621dfd36b2ac39e52afed2db185aaff2fd'
 route: 'full'
 route_source: 'auto'
@@ -93,9 +93,19 @@ context:
 
 ## Implementation Notes
 
+Implemented by a coding subagent; review patches applied by the main agent. New files: `http/request-context.ts`, `ready.ts`, `metrics.ts`, `shutdown.ts` (the shutdown sequence extracted from `main.ts` so it is testable) and specs. `createApp` gained one trailing optional `operability` parameter; MCP stream closing is reached through `app.locals` (`closeMcpStreams(app)`). `/ready` checks have a 3 s timeout each and a marked slot for story 14.5. `prom-client` 15.1.3 is flagged deprecated on npm in favour of `@prometheus-io/client`; kept as the plan specified, to revisit. `/ready` and `/metrics` are not in the OpenAPI document. The docs variable table (`env-table.generated.ts`) was regenerated. Not run: a real SIGTERM against the built `main.js`.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+Quick review (one independent reader, 2026-11-28): 8 findings.
+- medium, patch: request id lost after the body parser on requests with a body (AsyncLocalStorage). Patched with `restoreRequestContext` after the parsers and a POST spec.
+- low, patch: the access line took the id implicitly (now explicit); trailing-slash probe paths were logged (normalised); specs added for a bad header over HTTP and the `closeMcpStreams` wiring.
+- low, kept: `deploy/README.md` section reorder repairs a split table.
+- low, kept: deprecated prom-client, recorded above.
+- low, deferred: a stalled SSE socket is not force-closed, so shutdown could hit the deadline (exit 1); Compose has no `stop_grace_period` above its 10 s default.
+- low, accepted: a matched-then-404 request reports the last matched route.
 
 ## Verification
 

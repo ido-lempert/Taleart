@@ -204,8 +204,8 @@ interface Session {
  * The MCP router. Mounted under the Management API after the caller check, so `credential(res)` is
  * already the request's token. Each SSE connection is one MCP session with its own server.
  */
-export function mcpRouter(doc: OpenApiLike, options: McpOptions = {}): express.Router {
-  const router = express.Router();
+export function mcpRouter(doc: OpenApiLike, options: McpOptions = {}): express.Router & { closeStreams: () => void } {
+  const router = express.Router() as express.Router & { closeStreams: () => void };
   const operations = tokenOperations(doc);
   const apiBase = (options.apiBase ?? 'http://127.0.0.1:3333/api/v1').replace(/\/+$/, '');
   const fetchImpl = options.fetchImpl ?? fetch;
@@ -364,6 +364,14 @@ export function mcpRouter(doc: OpenApiLike, options: McpOptions = {}): express.R
     }
     res.status(202).send('Accepted');
   });
+
+  // Ends every open SSE stream, so a shutdown is not held up by connections that never finish on their own
+  // (AD-25). Each stream's `close` handler above then forgets its session.
+  router.closeStreams = () => {
+    for (const { transport } of [...sessions.values()]) {
+      void transport.close().catch(() => undefined);
+    }
+  };
 
   return router;
 }

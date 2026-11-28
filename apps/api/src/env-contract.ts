@@ -22,9 +22,19 @@ export interface EnvVariable {
   defaults?: { code?: string; image?: string; compose?: string };
 }
 
+/** An HTTP path of the API that deployments rely on (probes, scrapes), pinned so a load balancer config can be checked. */
+export interface EnvEndpoint {
+  path: string;
+  /** The variable that turns the endpoint on; left out when it always exists. */
+  enabledBy?: string;
+  description: string;
+}
+
 export interface EnvContract {
   contractVersion: string;
   description?: string;
+  /** The probe and scrape paths (spine AD-25), by name: health, ready, metrics. */
+  endpoints?: Record<string, EnvEndpoint>;
   /** Names starting with one of these that the contract lacks are likely typos: they get a warning. */
   prefixes: string[];
   variables: EnvVariable[];
