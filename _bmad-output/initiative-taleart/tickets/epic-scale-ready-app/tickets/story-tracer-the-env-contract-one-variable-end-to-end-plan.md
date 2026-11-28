@@ -3,7 +3,7 @@ title: 'Tracer: the env contract, one variable end to end'
 type: 'feature'
 ticket: '1'
 created: '2026-11-28'
-status: 'built'
+status: done
 baseline_revision: '353cfe8543a7f9bb5133de867927cd76cb0fe266'
 route: 'full'
 route_source: 'auto'
