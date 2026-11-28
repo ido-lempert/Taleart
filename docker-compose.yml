@@ -27,6 +27,8 @@ services:
 
   api:
     <<: *restart
+    # The API drains for up to 20 s on SIGTERM (SHUTDOWN_DEADLINE_MS); Compose's 10 s default would kill it first.
+    stop_grace_period: 30s
     image: lempert/taleart-api:${TALEART_VERSION:-local}
     build:
       context: .

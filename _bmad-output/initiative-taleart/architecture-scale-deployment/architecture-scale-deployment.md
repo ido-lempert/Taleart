@@ -135,7 +135,7 @@ A module never imports an adapter; it asks the port. The IaC repository depends 
 | Caddy | 2 (on-prem proxy; not part of the `scale` profile) |
 | `@aws-sdk/client-s3`, `@aws-sdk/lib-storage` | 3.1179.0 (npm, 2026-11-28) |
 | autocannon (bench) | 9.0.0 (npm, 2026-11-28) `[ASSUMPTION]` pending a fit check against the seeded scenario |
-| prom-client (metrics) | 15.1.3 (npm, 2026-11-28) `[ASSUMPTION]` pending a fit check |
+| prom-client (metrics) | 15.1.3 (npm, 2026-11-28); npm marks it deprecated in favour of `@prometheus-io/client` (0.16.1, pre-1.0): kept until the successor reaches 1.0 |
 | S3-compatible contract-test backend | pinned by digest at the first S3 story; MinIO community edition is reported archived, so Garage or LocalStack are the candidates `[ASSUMPTION]` |
 | AWS target services | ECS Fargate, RDS PostgreSQL, S3, CloudFront, EC2 (trial only) |
 
