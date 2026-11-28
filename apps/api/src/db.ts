@@ -1,7 +1,7 @@
 import { migrateAccess, migrateZoneKeys, withClient } from '@taleart/server-access';
 import { migrateAnalytics } from '@taleart/server-analytics';
 import { migrateInteractive } from '@taleart/server-interactive';
-import { copyZonePlacements, migrateTales, setTaleMediaDocumentsEnabled } from '@taleart/server-tales';
+import { copyZonePlacements, migrateTales } from '@taleart/server-tales';
 import { migrateTargeting } from '@taleart/server-targeting';
 import { foldStagesIntoZones, migrateZones } from '@taleart/server-zones';
 import type { DbConnection } from '@taleart/server-access';
@@ -98,7 +98,7 @@ async function dropImportTables(db: DbConnection): Promise<void> {
   await db.query('DROP TABLE IF EXISTS import_records, import_media, import_links, import_jobs');
 }
 
-const migrations: ReadonlyArray<{ module: string; run: (db: DbConnection) => Promise<void> }> = [
+export const migrations: ReadonlyArray<{ module: string; run: (db: DbConnection) => Promise<void> }> = [
   { module: 'access', run: migrateAccess },
   { module: 'zones', run: migrateZones },
   { module: 'access (zone keys)', run: migrateZoneKeys },
@@ -114,6 +114,41 @@ const migrations: ReadonlyArray<{ module: string; run: (db: DbConnection) => Pro
   { module: 'analytics', run: migrateAnalytics },
   { module: 'retire import tables', run: dropImportTables },
 ];
+
+/**
+ * The schema version this release needs (spine AD-20): a whole number, raised by one in any change to a module's
+ * migration (a new step, an edited step). The migrate role writes it to `taleart_schema_version` when the migrations
+ * are done; a task started with TALEART_MIGRATE=off compares it with the row, and runs only when the row is at least
+ * this. Hashes of the steps cannot say older from newer, so a person raises it; process-roles.spec.ts pins the step list, so
+ * adding, removing or renaming a step fails there until the version is looked at (an edit inside a step is not caught).
+ */
+export const SCHEMA_VERSION = 1;
+
+/** Creates the table of the schema version (one row) and raises its value to {@link SCHEMA_VERSION}, never lowering it: an older release's migrate run leaves a newer row as it is. */
+export async function writeSchemaVersion(db: DbConnection, version = SCHEMA_VERSION): Promise<void> {
+  await db.query(`CREATE TABLE IF NOT EXISTS taleart_schema_version (
+    id boolean PRIMARY KEY DEFAULT true CHECK (id),
+    version integer NOT NULL,
+    written_at timestamptz NOT NULL DEFAULT now()
+  )`);
+  await db.query(
+    `INSERT INTO taleart_schema_version (id, version) VALUES (true, $1)
+     ON CONFLICT (id) DO UPDATE SET version = GREATEST(taleart_schema_version.version, EXCLUDED.version), written_at = now()`,
+    [version],
+  );
+}
+
+/** The version the migrate role last wrote, or null when the table or its row does not exist (no migrate run has finished). */
+export async function readSchemaVersion(db: Pick<Pool, 'query'>): Promise<number | null> {
+  try {
+    const { rows } = await db.query<{ version: number }>('SELECT version FROM taleart_schema_version WHERE id');
+    return rows.length > 0 ? Number(rows[0].version) : null;
+  } catch (err) {
+    // 42P01: undefined_table, a database no release has migrated.
+    if ((err as { code?: string }).code === '42P01') return null;
+    throw err;
+  }
+}
 
 // Serializes migrations across API processes starting at once: their
 // "if not exists" checks would otherwise race (AD-6 status columns, for one).
@@ -131,9 +166,9 @@ export function taleMediaMigrationEnabled(env: NodeJS.ProcessEnv = process.env):
 }
 
 // Runs every module's migration, in order, on one connection holding the
-// migration lock. Safe to run on every start.
+// migration lock, then writes the schema version. Safe to run on every start. The environment's
+// runtime flags are not applied here: main.ts applies them at start in every role (applyRuntimeFlags).
 export async function migrate(pool: Pool): Promise<void> {
-  setTaleMediaDocumentsEnabled(taleMediaMigrationEnabled());
   // withClient: a session the database ends while migrations run (a restart, a terminated backend)
   // fails `migrate` with its error, and the API does not start, rather than pg crashing the process.
   // The migration lock goes with that session. A connection whose work or unlock failed is dropped.
@@ -145,6 +180,7 @@ export async function migrate(pool: Pool): Promise<void> {
         for (const migration of migrations) {
           await migration.run(client);
         }
+        await writeSchemaVersion(client);
       } finally {
         if (!client.lost()) await client.query(MIGRATION_UNLOCK_SQL);
       }

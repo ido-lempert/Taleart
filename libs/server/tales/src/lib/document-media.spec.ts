@@ -357,6 +357,18 @@ describe('media of a project', () => {
     expect(calls().map((c) => c[1])).toEqual([['media/orphan.png'], ['media/kept.png']]);
   });
 
+  it('dry-run counts the upload files it would sweep and deletes none', async () => {
+    const now = Date.parse('2026-10-22T12:00:00Z');
+    const old = new Date(now - MEDIA_UPLOAD_SWEEP_MIN_AGE_MS);
+    const storage = {
+      listByPrefix: vi.fn(async () => [{ key: 'media/orphan.png', size: 1, modifiedAt: old }]),
+      delete: vi.fn(async () => undefined),
+    };
+    const { db } = fakeDb([{ rows: [] }]);
+    expect(await sweepUnusedProjectMediaFiles(db, storage, now, { dryRun: true })).toBe(1);
+    expect(storage.delete).not.toHaveBeenCalled();
+  });
+
   it('lists the delivered keys of each tale', async () => {
     const { db, calls } = fakeDb([
       {

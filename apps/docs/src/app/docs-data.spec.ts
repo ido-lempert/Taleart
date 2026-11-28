@@ -258,11 +258,14 @@ describe('the scale pages', () => {
     }
   });
 
-  it('marks the limiter store and the process roles as planned, never as built', async () => {
+  it('marks the limiter store as planned, never as built, and the process roles as available', async () => {
     const page = (await RouterTestingHarness.create('/scale-guide')).routeNativeElement as HTMLElement;
     const row = page.querySelector('tr[data-switch="LIMITER_STORE"]');
     expect(row?.textContent).toContain('Planned');
-    expect(page.querySelector('#process-roles')?.nextElementSibling?.textContent).toContain('Planned');
+    for (const name of ['TALEART_MIGRATE', 'TALEART_JOBS', 'TALEART_SWEEP']) {
+      expect(page.querySelector(`tr[data-switch="${name}"]`)?.textContent, name).toContain('Available');
+    }
+    expect(page.querySelector('#process-roles')?.nextElementSibling?.textContent).not.toContain('Planned');
   });
 
   it('names the contract version in the release notes', async () => {

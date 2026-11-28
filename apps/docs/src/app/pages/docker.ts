@@ -214,7 +214,7 @@ import { ENV_CONTRACT_VERSION, ENV_TABLE_ROWS } from './env-table.generated';
     <h2 id="upgrades">Upgrades</h2>
     <pre tabindex="0" role="region" aria-label="Upgrade commands"><code class="language-sh">{{ upgrade }}</code></pre>
     <p>
-      The API applies database migrations itself when it starts. They only go <strong>forward</strong>: there is no automatic way
+      The API applies database migrations itself when it starts (<code>TALEART_MIGRATE=auto</code>, the default; the <a routerLink="/scale-guide" fragment="process-roles">scale guide</a> describes the other roles). They only go <strong>forward</strong>: there is no automatic way
       back to an older version, so take a database backup before every upgrade.
     </p>
 

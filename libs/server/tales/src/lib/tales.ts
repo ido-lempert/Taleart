@@ -51,6 +51,7 @@ import {
   TaleDocumentTooLargeError,
 } from './tale-document';
 import type { MediaStorage } from '@taleart/server-storage';
+import type { SweepOptions } from './document-media';
 import { deliveredGroup, deliveredPlacement, deliveredTale } from './delivery-rule';
 import { groupsAndTalesVisibility, groupVisibilities, taleVisibilities, withVisibility } from './visibility';
 
@@ -1687,19 +1688,20 @@ const UPLOADED_TALE_MEDIA_KEY = /^tales\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-
  * a replaced media file or an upload left when deleting its file failed or its process stopped.
  * Each is decided and deleted under {@link withMediaKeyDeletionGuard}, so a file a document write
  * is about to reference, or any tale, copy, cover or the project's media still holds, is kept.
- * Returns how many it removed. The import worker runs it when it starts.
+ * Returns how many it removed (with `dryRun`, how many it would remove, deleting none).
  */
 export async function sweepUnusedTaleMediaFiles(
   db: TransactionalDb,
   storage: Pick<MediaStorage, 'listByPrefix' | 'delete'>,
   now = Date.now(),
+  options: SweepOptions = {},
 ): Promise<number> {
   let removed = 0;
   for (const { key, modifiedAt } of await storage.listByPrefix('tales/')) {
     if (!UPLOADED_TALE_MEDIA_KEY.test(key) || now - modifiedAt.getTime() < TALE_MEDIA_SWEEP_MIN_AGE_MS) continue;
     const deleted = await withMediaKeyDeletionGuard(db, key, async (inUse) => {
       if (inUse) return false;
-      await storage.delete(key);
+      if (!options.dryRun) await storage.delete(key);
       return true;
     });
     if (deleted) removed++;

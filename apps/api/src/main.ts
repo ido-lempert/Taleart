@@ -2,8 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { assertEmojiCheckSupported, DELIVERY_API_BASE, PUBLIC_MEDIA_BASE, SDK_BUNDLE_PATH } from '@taleart/contract';
 import { isShippedPlaceholderSecretKey, parseSecretKey, SECRET_KEY_ENV, SimpleWebAuthnVerifier } from '@taleart/server-access';
-import { eventSinkFromEnv, purgeAnalyticsEvents } from '@taleart/server-analytics';
-import { ANALYTICS_RETENTION_DAYS } from '@taleart/contract';
+import { eventSinkFromEnv } from '@taleart/server-analytics';
 import { mediaStorageFromEnv } from '@taleart/server-storage';
 import {
   continueTaleMediaMigration,
@@ -16,7 +15,9 @@ import { seedDemoOnSetup } from './demo-seed';
 import { USER_LIST_UPLOAD_DEADLINE_MS } from './http/user-lists.router';
 import { defaultSdkFiles, hasKeptBuilds, sdkBuildsFromEnv, sdkBuildsStoreFromEnv, webSdkFileFromEnv } from './http/sdk.router';
 import { relyingPartyFromEnv, secureCookiesFor } from './auth-config';
-import { createPool, databasePoolMax, migrate } from './db';
+import { createPool, databasePoolMax } from './db';
+import { backgroundJobs, scheduleJobs } from './jobs';
+import { applyRuntimeFlags, processRolesFromEnv, runMigrateRole, schemaWatchFor } from './process-roles';
 import { configureTestElementTypes } from './element-types-config';
 import { cacheSecondsFromEnv } from './http/media';
 import { ADDRESS_BACKSTOP_FACTOR, deliveryRateLimitFromEnv, trustProxyFromEnv } from './http/rate-limit';
@@ -43,6 +44,14 @@ async function start(): Promise<void> {
   if (report.errors.length > 0) throw new Error(`Invalid environment (contract ${contract.contractVersion}):\n${report.errors.join('\n')}`);
   for (const warning of report.warnings) log('warn', warning);
   log('info', `env contract validated (version ${contract.contractVersion})`);
+  // The process roles (AD-20) and the runtime flags are read first, in every role, so a bad value stops the
+  // API at once and a task that does not migrate honours TALE_MEDIA_MIGRATION too.
+  const roles = processRolesFromEnv(process.env);
+  applyRuntimeFlags(process.env);
+  log(
+    'info',
+    `Process roles: migrate ${roles.migrate}, jobs ${roles.jobs ? 'on' : 'off'}, sweep ${roles.sweep}${roles.sweep === 'off' ? '' : ` every ${roles.sweepIntervalHours} h`}`,
+  );
   // Read before anything starts, so a bad value stops the API with a clear error.
   // The Delivery API's limit per visitor (or per address without a visitor id) and per process:
   // DELIVERY_RATE_LIMIT_BURST (a whole number; 0 turns it off) and DELIVERY_RATE_LIMIT_PER_SECOND.
@@ -64,7 +73,11 @@ async function start(): Promise<void> {
   // TALEART_METRICS=on needs TALEART_METRICS_TOKEN: read before the database, so a missing token stops the start.
   const metrics = metricsFromEnv(process.env);
   const pool = createPool();
-  await migrate(pool);
+  // TALEART_MIGRATE: `auto` migrates here, `only` migrates and ends the process with 0 (no listening, no jobs),
+  // `off` leaves the schema to a migrate task and checks its version row instead.
+  if ((await runMigrateRole(pool, roles, log)) === 'done') return;
+  const schema = schemaWatchFor(pool, log);
+  await schema.check().catch((err) => log('warn', `Schema not current: ${err instanceof Error ? err.message : String(err)}`));
   // The build copies libs/contract/frame-types next to main.js. Read at every
   // start, so a new registry entry and schema need only a restart (AD-5).
   const frameTypes = loadFrameTypeRegistry(join(__dirname, 'frame-types'));
@@ -185,7 +198,7 @@ async function start(): Promise<void> {
     sdk,
     {},
     { enabled: mcpEnabled, apiBase: `http://127.0.0.1:${port}${MANAGEMENT_API_BASE}` },
-    { metrics },
+    { metrics, schema },
   );
   log('info', metrics ? `Metrics on at /metrics, for the bearer token (${METRICS_ENV}=on)` : `Metrics off (${METRICS_ENV}=off)`);
   if (trustProxy !== undefined) {
@@ -207,27 +220,34 @@ async function start(): Promise<void> {
   const continuation = new AbortController();
   process.once('SIGTERM', () => continuation.abort());
   process.once('SIGINT', () => continuation.abort());
-  continueTaleMediaMigration(pool, { signal: continuation.signal, log, poolMax: databasePoolMax() }).catch((err) =>
-    log('error', 'tale media migration failed', err),
-  );
-
-  // Raw analytics events older than ANALYTICS_RETENTION_DAYS (400) are deleted at start and then
-  // once a day (analytics spec, retention). A missed run only keeps events a little longer.
-  const purgeAnalytics = () =>
-    purgeAnalyticsEvents(pool, ANALYTICS_RETENTION_DAYS)
-      .then((deleted) => {
-        if (deleted > 0) log('info', `Deleted ${deleted} analytics event(s) older than ${ANALYTICS_RETENTION_DAYS} days`);
-      })
-      .catch((err) => log('error', 'analytics retention failed', err));
-  void purgeAnalytics();
-  setInterval(purgeAnalytics, 24 * 60 * 60 * 1000).unref();
+  // The background jobs (AD-20) run only with TALEART_JOBS=on, and once the schema row is current (a web task
+  // started with TALEART_MIGRATE=off waits for the migrate task). Each job runs under its own advisory lock.
+  let stopJobs = (): void => undefined;
+  // A task started with TALEART_MIGRATE=off polls the schema row whatever its jobs setting, so its 503 gate opens by itself.
+  const schemaCurrent = roles.migrate === 'off' ? schema.untilCurrent(continuation.signal) : Promise.resolve(true);
+  if (roles.jobs) {
+    void schemaCurrent.then((current) => {
+      if (!current) return;
+      continueTaleMediaMigration(pool, { signal: continuation.signal, log, poolMax: databasePoolMax() }).catch((err) =>
+        log('error', 'tale media migration failed', err),
+      );
+      // Analytics events older than ANALYTICS_RETENTION_DAYS (400) are deleted once a day (analytics spec,
+      // retention); orphan files are swept per TALEART_SWEEP. A missed run only keeps them a little longer.
+      stopJobs = scheduleJobs(pool, backgroundJobs(pool, storage, roles), { log });
+    });
+  } else {
+    log('info', 'Background jobs off (TALEART_JOBS=off): this process serves requests only');
+  }
 
   // On shutdown the API stops taking requests first, ends the open MCP streams, then has SHUTDOWN_DEADLINE_MS
   // (20 s) to finish the requests in progress (spine AD-25).
   const shutdown = createShutdown({
     server,
     closeStreams: () => closeMcpStreams(app),
-    flush: () => eventSink.close(),
+    flush: () => {
+      stopJobs();
+      return eventSink.close();
+    },
     release: () => pool.end(),
     log,
     exit: (code) => process.exit(code),

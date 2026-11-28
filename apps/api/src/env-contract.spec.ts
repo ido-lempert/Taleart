@@ -97,7 +97,7 @@ describe('the contract file', () => {
   });
 
   it('pins the probe and scrape paths and the operability variables (spine AD-25)', () => {
-    expect(contract.contractVersion).toBe('1.2.0');
+    expect(contract.contractVersion).toBe('1.3.0');
     expect(contract.endpoints).toMatchObject({
       health: { path: '/api/v1/health' },
       ready: { path: '/api/v1/ready' },
@@ -112,6 +112,12 @@ describe('the contract file', () => {
     expect(byName.get('TALEART_METRICS_TOKEN')).toMatchObject({ secret: true, scope: ['api'], composePass: true });
     expect(byName.get('TALEART_METRICS')).toMatchObject({ type: 'enum', values: ['on', 'off'], composePass: true });
     expect(byName.get('DATABASE_SSL_CA')).toMatchObject({ scope: ['api'], composePass: true });
+    expect(byName.get('TALEART_MIGRATE')).toMatchObject({ type: 'enum', values: ['auto', 'only', 'off'], composePass: true });
+    expect(byName.get('TALEART_JOBS')).toMatchObject({ type: 'enum', values: ['on', 'off'], composePass: true });
+    expect(byName.get('TALEART_SWEEP')).toMatchObject({ type: 'enum', values: ['dry-run', 'on', 'off'], composePass: true });
+    expect(byName.get('TALEART_SWEEP_INTERVAL_HOURS')).toMatchObject({ type: 'int', min: 1, composePass: true });
+    expect(validateEnv({ TALEART_MIGRATE: 'sometimes' }, contract).errors[0]).toContain('TALEART_MIGRATE');
+    expect(validateEnv({ TALEART_MIGRATE: 'only', TALEART_JOBS: 'off', TALEART_SWEEP: 'dry-run', TALEART_SWEEP_INTERVAL_HOURS: '12' }, contract)).toEqual({ errors: [], warnings: [] });
     expect(byName.get('DATABASE_POOL_MAX')?.description).toContain('max_connections');
     expect(validateEnv({ TALEART_METRICS: 'maybe' }, contract).errors[0]).toContain('TALEART_METRICS');
     expect(validateEnv({ TALEART_METRICS: 'on', TALEART_METRICS_TOKEN: 'secret-value' }, contract)).toEqual({ errors: [], warnings: [] });

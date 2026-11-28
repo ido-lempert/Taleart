@@ -16,15 +16,16 @@ export interface ReadyCheck {
 }
 
 /**
- * The readiness checks, in the order they run (spine AD-25). Story 14.5 adds the schema-version check
- * here, beside the other two: the list is the one place a check is added, and the answer names each.
+ * The readiness checks, in the order they run (spine AD-25): database, storage and, when a schema watch
+ * is given, `schema`. The list is the one place a check is added, and the answer names each.
  */
-export function readyChecks(pool: Pool, storage: MediaStorage): ReadyCheck[] {
+export function readyChecks(pool: Pool, storage: MediaStorage, schema?: { check: () => Promise<void> }): ReadyCheck[] {
   return [
     { name: 'database', run: async () => void (await pool.query('SELECT 1')) },
     // A missing key is healthy (null); only a failure to ask is not.
     { name: 'storage', run: async () => void (await storage.stat(READY_PROBE_KEY)) },
-    // 14.5: { name: 'schema', run: ... } goes here.
+    // The schema row is at least the version this release needs (AD-20). Left out when no watch is given (tests).
+    ...(schema ? [{ name: 'schema', run: schema.check }] : []),
   ];
 }
 

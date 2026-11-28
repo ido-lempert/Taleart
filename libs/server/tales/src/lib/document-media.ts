@@ -213,6 +213,11 @@ export async function createProjectMedia(
   });
 }
 
+/** Options of the orphan-file sweepers. `dryRun` decides but deletes nothing, and still returns the count it would remove. */
+export interface SweepOptions {
+  dryRun?: boolean;
+}
+
 /** Upload files younger than this are left alone: an upload may be about to commit its row. */
 export const MEDIA_UPLOAD_SWEEP_MIN_AGE_MS = 60 * 60_000;
 
@@ -220,19 +225,20 @@ export const MEDIA_UPLOAD_SWEEP_MIN_AGE_MS = 60 * 60_000;
  * Deletes uploaded media files (`media/…`) older than {@link MEDIA_UPLOAD_SWEEP_MIN_AGE_MS} that no
  * `project_media` row names: what an upload left when its process stopped between storing the
  * file and committing its row. Rows are never deleted, so a file with a row is never touched.
- * Returns how many it removed.
+ * Returns how many it removed (with `dryRun`, how many it would remove, deleting none).
  */
 export async function sweepUnusedProjectMediaFiles(
   db: Db,
   storage: Pick<MediaStorage, 'listByPrefix' | 'delete'>,
   now = Date.now(),
+  options: SweepOptions = {},
 ): Promise<number> {
   let removed = 0;
   for (const { key, modifiedAt } of await storage.listByPrefix('media/')) {
     if (now - modifiedAt.getTime() < MEDIA_UPLOAD_SWEEP_MIN_AGE_MS) continue;
     const { rows } = await db.query('SELECT 1 FROM project_media WHERE storage_key = $1', [key]);
     if (rows.length > 0) continue;
-    await storage.delete(key);
+    if (!options.dryRun) await storage.delete(key);
     removed++;
   }
   return removed;

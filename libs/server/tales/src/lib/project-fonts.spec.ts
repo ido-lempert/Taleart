@@ -216,6 +216,18 @@ describe('project fonts', () => {
     expect(storage.listByPrefix).toHaveBeenCalledWith('fonts/');
   });
 
+  it('dry-run counts the font files it would sweep and deletes none', async () => {
+    const now = Date.now();
+    const old = new Date(now - FONT_SWEEP_MIN_AGE_MS - 1);
+    const storage = {
+      listByPrefix: vi.fn(async () => [{ key: 'fonts/orphan.woff2', size: 1, modifiedAt: old }]),
+      delete: vi.fn(async () => undefined),
+    };
+    const { db } = fakeDb([{ rows: [] }]);
+    expect(await sweepUnusedFontFiles(db, storage, now, { dryRun: true })).toBe(1);
+    expect(storage.delete).not.toHaveBeenCalled();
+  });
+
   it('replaces project fonts with the fallback stack, keeping a document without any as it is', () => {
     const plain = { elements: [{ type: 'text', props: { text: 'x', font: { source: 'theme' } } }] };
     expect(withoutProjectFonts(plain)).toBe(plain);

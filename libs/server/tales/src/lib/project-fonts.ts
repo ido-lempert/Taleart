@@ -19,6 +19,7 @@ import {
 } from '@taleart/contract';
 import { inTransaction, type Db, type TransactionalDb } from '@taleart/server-access';
 import type { MediaStorage } from '@taleart/server-storage';
+import type { SweepOptions } from './document-media';
 import { deliveredGroup, deliveredTale } from './tales';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -377,15 +378,20 @@ export const FONT_SWEEP_MIN_AGE_MS = 60 * 60_000;
 /**
  * Deletes font files (`fonts/…`) older than {@link FONT_SWEEP_MIN_AGE_MS} that no font row names:
  * what an upload left when its process stopped between storing the file and committing the row.
- * Returns how many it removed.
+ * Returns how many it removed (with `dryRun`, how many it would remove, deleting none).
  */
-export async function sweepUnusedFontFiles(db: Db, storage: ListableStorage, now = Date.now()): Promise<number> {
+export async function sweepUnusedFontFiles(
+  db: Db,
+  storage: ListableStorage,
+  now = Date.now(),
+  options: SweepOptions = {},
+): Promise<number> {
   let removed = 0;
   for (const { key, modifiedAt } of await storage.listByPrefix('fonts/')) {
     if (now - modifiedAt.getTime() < FONT_SWEEP_MIN_AGE_MS) continue;
     const { rows } = await db.query('SELECT 1 FROM project_fonts WHERE storage_key = $1', [key]);
     if (rows.length > 0) continue;
-    await storage.delete(key);
+    if (!options.dryRun) await storage.delete(key);
     removed++;
   }
   return removed;

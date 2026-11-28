@@ -133,6 +133,7 @@ export {
   MediaLimitError,
   MediaStorageFullError,
   sweepUnusedProjectMediaFiles,
+  type SweepOptions,
   type ProjectMediaLimits,
   findPublishedDocumentMedia,
   listProjectMedia,

@@ -30,6 +30,7 @@ import { ENV_CONTRACT_VERSION } from './env-table.generated';
           <tr><th scope="row">Cache windows</th><td>No. Both default to 0, which is the old behaviour.</td></tr>
           <tr><th scope="row">Buffered events</th><td>No. The default is the old, direct write.</td></tr>
           <tr><th scope="row">Media in S3</th><td>No. The default is the disk.</td></tr>
+          <tr><th scope="row">Process roles, schema version and sweepers</th><td>No. With nothing set the behaviour is the old one, plus a log line of what the sweepers would remove.</td></tr>
         </tbody>
       </table>
     </div>
@@ -89,8 +90,22 @@ import { ENV_CONTRACT_VERSION } from './env-table.generated';
       files instead of reading each whole file into memory, on both stores.
     </p>
 
+    <h2 id="process-roles">Process roles, schema version and sweepers</h2>
+    <p>
+      <code>TALEART_MIGRATE</code> (<code>auto</code>, <code>only</code>, <code>off</code>) and <code>TALEART_JOBS</code> (<code>on</code>, <code>off</code>) choose whether a process migrates and whether it runs the background jobs.
+      See the <a routerLink="/scale-guide" fragment="process-roles">scale guide</a> for a rolling deploy.
+    </p>
+    <ul>
+      <li>With none set an instance migrates at start, serves and runs the jobs, as before.</li>
+      <li>The migrate role writes a schema version. A task started with <code>TALEART_MIGRATE=off</code> and an older (or no) version listens but answers 503, naming <code>schema</code> on <code>/api/v1/ready</code>, until the migrate task finishes.</li>
+      <li>Each background job runs under its own database lock, so with several instances it runs once at a time.</li>
+      <li>The analytics retention job still runs at start, then daily; it now takes a database lock first, so with several instances one runs it.</li>
+      <li>The orphan-file sweepers run now: <code>TALEART_SWEEP</code> defaults to <code>dry-run</code>, which only logs how many files would be removed. Set <code>on</code> to remove them, <code>off</code> to stop them. <code>TALEART_SWEEP_INTERVAL_HOURS</code> sets the interval (24).</li>
+      <li><code>TALE_MEDIA_MIGRATION</code> is now applied at start in every role, before any migration.</li>
+    </ul>
+
     <h2 id="planned">Planned, not in this release</h2>
-    <p>These are described in the <a routerLink="/scale-guide">scale guide</a> and do not exist yet: a shared sign-in limit store (<code>LIMITER_STORE</code>) and the process roles <code>TALEART_MIGRATE</code> and <code>TALEART_JOBS</code>.</p>
+    <p>This is described in the <a routerLink="/scale-guide">scale guide</a> and does not exist yet: a shared sign-in limit store (<code>LIMITER_STORE</code>).</p>
   `,
 })
 export class OperatorReleaseNotesPage {

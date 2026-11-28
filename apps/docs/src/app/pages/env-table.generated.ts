@@ -10,7 +10,7 @@ export interface EnvTableRow {
 }
 
 /** The version of deploy/contract/env-contract.json the table and the release notes were generated from. */
-export const ENV_CONTRACT_VERSION = "1.2.0";
+export const ENV_CONTRACT_VERSION = "1.3.0";
 
 /** The variables of the Compose install, in contract order. */
 export const ENV_TABLE_ROWS: readonly EnvTableRow[] = [
@@ -30,6 +30,10 @@ export const ENV_TABLE_ROWS: readonly EnvTableRow[] = [
   {"name":"TRUST_PROXY","type":"custom","default":"1","allowed":"See the meaning","scope":"api, compose","secret":false,"meaning":"Proxies in front of the API: the number of hops X-Forwarded-For is trusted for (1 to 10), or a comma-separated list of addresses, CIDR ranges, loopback, linklocal and uniquelocal. Used for the rate limit."},
   {"name":"DELIVERY_RATE_LIMIT_BURST","type":"custom","default":"Empty","allowed":"See the meaning","scope":"api, compose","secret":false,"meaning":"The Delivery API's limit per visitor: requests at once (a whole number; 0 turns the limit off)."},
   {"name":"DELIVERY_RATE_LIMIT_PER_SECOND","type":"custom","default":"Empty","allowed":"See the meaning","scope":"api, compose","secret":false,"meaning":"The Delivery API's limit per visitor: requests per second (a number above 0)."},
+  {"name":"TALEART_MIGRATE","type":"enum","default":"auto","allowed":"auto, only, off","scope":"api","secret":false,"meaning":"Whether this process migrates the database (spine AD-20). auto (the default) migrates at start, one process at a time, and writes the schema version. only migrates, writes the version and exits 0 without listening or running jobs: run it once before a rollout. off never migrates: the process serves only when the schema version row is at least what this release needs, else /api/v1/ready answers 503 naming schema, every other route answers 503 and no job runs, until a migrate task finishes. A newer row is accepted."},
+  {"name":"TALEART_JOBS","type":"enum","default":"on","allowed":"on, off","scope":"api","secret":false,"meaning":"on (the default) runs the background jobs in this process: analytics retention, the tale media migration's continuation and the orphan-file sweepers, each under its own PostgreSQL advisory lock so any number of instances may run them. off declares a web-only task that runs none."},
+  {"name":"TALEART_SWEEP","type":"enum","default":"dry-run","allowed":"dry-run, on, off","scope":"api","secret":false,"meaning":"What the orphan-file sweepers (tale media, project media, fonts) do when jobs are on. dry-run (the default) only logs how many files each would remove. on removes them. off never schedules them. A file is swept only when it is over an hour old and nothing references it."},
+  {"name":"TALEART_SWEEP_INTERVAL_HOURS","type":"int","default":"24","allowed":"1 or more","scope":"api","secret":false,"meaning":"Hours between runs of the orphan-file sweepers. The first run comes within five minutes of the start."},
   {"name":"TALEART_URL","type":"string","default":"None","allowed":"Text","scope":"entrypoint, compose","secret":false,"meaning":"The exact address people open the dashboard at, no trailing slash. The passkey domain (RP_ID), the passkey origin (RP_ORIGIN), the media and SDK public URL (PUBLIC_API_URL) and the dashboard host are derived from it."},
   {"name":"POSTGRES_PASSWORD","type":"string","default":"None","allowed":"Text","scope":"compose","secret":true,"meaning":"PostgreSQL password for Compose. There is no default: compose refuses to start without it."},
   {"name":"TALEART_VERSION","type":"string","default":"local","allowed":"Text","scope":"compose","secret":false,"meaning":"Image tag. local builds the images here; latest or a version uses the ones from Docker Hub."},

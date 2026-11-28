@@ -75,6 +75,7 @@ import type { Pool, PoolClient } from 'pg';
 import { parse as parseConnectionString } from 'pg-connection-string';
 import { createApp, type AppAuth, type ProjectMediaOptions, type UserListOptions } from './app';
 import { createPool, databasePoolMax, migrate } from './db';
+import { applyRuntimeFlags } from './process-roles';
 
 // Runs against a separate test database. It clears tables, so it must never
 // point at the development database.
@@ -8226,6 +8227,7 @@ describe('Management API v1: projects and zones', () => {
       const legacy = await legacyTale(group.id, 'Legacy');
       const previous = process.env['TALE_MEDIA_MIGRATION'];
       process.env['TALE_MEDIA_MIGRATION'] = 'off';
+      applyRuntimeFlags();
       try {
         await migrate(pool);
         expect((await row(legacy.id)).draft).toBeNull();
@@ -8246,6 +8248,7 @@ describe('Management API v1: projects and zones', () => {
       } finally {
         if (previous === undefined) delete process.env['TALE_MEDIA_MIGRATION'];
         else process.env['TALE_MEDIA_MIGRATION'] = previous;
+        applyRuntimeFlags();
         await migrate(pool);
       }
       expect((await row(legacy.id)).inStep).toBe(legacy.key);
@@ -8425,6 +8428,7 @@ describe('Management API v1: projects and zones', () => {
         await new LocalDiskStorage(mediaDir).put('tales/0f.png', png);
         const previous = process.env['TALE_MEDIA_MIGRATION'];
         process.env['TALE_MEDIA_MIGRATION'] = 'off';
+        applyRuntimeFlags();
         try {
           await migrate(pool);
           expect((await saveSeen(tale.id, draft, 1, false)).status).toBe(200);
@@ -8433,6 +8437,7 @@ describe('Management API v1: projects and zones', () => {
         } finally {
           if (previous === undefined) delete process.env['TALE_MEDIA_MIGRATION'];
           else process.env['TALE_MEDIA_MIGRATION'] = previous;
+          applyRuntimeFlags();
           await migrate(pool);
         }
       });
@@ -8795,6 +8800,7 @@ describe('Management API v1: projects and zones', () => {
       const before = await deliveries(keys);
       const previous = process.env['TALE_MEDIA_MIGRATION'];
       process.env['TALE_MEDIA_MIGRATION'] = 'off';
+      applyRuntimeFlags();
       try {
         await migrate(pool);
         const after = await snapshot();
@@ -8804,6 +8810,7 @@ describe('Management API v1: projects and zones', () => {
       } finally {
         if (previous === undefined) delete process.env['TALE_MEDIA_MIGRATION'];
         else process.env['TALE_MEDIA_MIGRATION'] = previous;
+        applyRuntimeFlags();
       }
       await migrate(pool);
       expect(await deliveries(keys)).toEqual(before);
@@ -8857,6 +8864,7 @@ describe('Management API v1: projects and zones', () => {
       const key = await installZone(zone.id);
       const previous = process.env['TALE_MEDIA_MIGRATION'];
       process.env['TALE_MEDIA_MIGRATION'] = 'off';
+      applyRuntimeFlags();
       try {
         await migrate(pool);
         // Media written while the media documents are off: both tales are out of step.
@@ -8873,6 +8881,7 @@ describe('Management API v1: projects and zones', () => {
       } finally {
         if (previous === undefined) delete process.env['TALE_MEDIA_MIGRATION'];
         else process.env['TALE_MEDIA_MIGRATION'] = previous;
+        applyRuntimeFlags();
         await migrate(pool);
       }
     });

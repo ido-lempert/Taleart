@@ -73,6 +73,9 @@ import { RouterLink } from '@angular/router';
           <tr data-switch="EVENT_SINK"><th scope="row"><code>EVENT_SINK</code></th><td><code>direct</code>, <code>buffered</code></td><td><code>direct</code></td><td>How analytics events are written. <code>buffered</code> keeps them in the process and writes them in batches. Tuned by <code>EVENT_BUFFER_MAX</code>, <code>EVENT_BATCH_SIZE</code> and <code>EVENT_FLUSH_INTERVAL_MS</code>.</td><td>Available</td></tr>
           <tr data-switch="MEDIA_CACHE_SECONDS"><th scope="row"><code>MEDIA_CACHE_SECONDS</code></th><td>Seconds</td><td><code>0</code></td><td>How long a CDN or browser may reuse public media without asking.</td><td>Available</td></tr>
           <tr data-switch="DELIVERY_CACHE_SECONDS"><th scope="row"><code>DELIVERY_CACHE_SECONDS</code></th><td>Seconds</td><td><code>0</code></td><td>How long a CDN or browser may reuse a Delivery zone answer that has no external user ID.</td><td>Available</td></tr>
+          <tr data-switch="TALEART_MIGRATE"><th scope="row"><code>TALEART_MIGRATE</code></th><td><code>auto</code>, <code>only</code>, <code>off</code></td><td><code>auto</code></td><td>Whether this process migrates the database: at start, then exit (a migrate-only task), or never (a web task).</td><td>Available</td></tr>
+          <tr data-switch="TALEART_JOBS"><th scope="row"><code>TALEART_JOBS</code></th><td><code>on</code>, <code>off</code></td><td><code>on</code></td><td>Whether this process runs the background jobs. <code>off</code> declares a web-only task.</td><td>Available</td></tr>
+          <tr data-switch="TALEART_SWEEP"><th scope="row"><code>TALEART_SWEEP</code></th><td><code>dry-run</code>, <code>on</code>, <code>off</code></td><td><code>dry-run</code></td><td>What the orphan-file sweepers do: log what they would remove, remove it, or not run. <code>TALEART_SWEEP_INTERVAL_HOURS</code> (24) sets how often.</td><td>Available</td></tr>
           <tr data-switch="LIMITER_STORE"><th scope="row"><code>LIMITER_STORE</code></th><td><code>memory</code>, <code>postgres</code></td><td><code>memory</code></td><td>Where the sign-in limits keep their counters, so several instances share them.</td><td>Planned. Not built yet, not in the variable table.</td></tr>
         </tbody>
       </table>
@@ -115,11 +118,30 @@ import { RouterLink } from '@angular/router';
 
     <h2 id="process-roles">Process roles</h2>
     <p>
-      <strong>Planned.</strong> Today every API instance migrates the database at start (one at a time, under a database
-      lock) and runs the daily jobs. A later release adds <code>TALEART_MIGRATE</code> and <code>TALEART_JOBS</code>, so a
-      web-only task can start without migrating and a single task can run the migration before a rollout. These variables
-      do not exist yet and are not in the variable table. Until then, run one API instance per database, or accept that
-      each instance migrates and runs jobs.
+      One image can be a migrate-only task, a web-only task or both, chosen by environment variables. With none set an
+      instance does what it always did: it migrates at start (one at a time, under a database lock), serves, and runs the
+      background jobs.
+    </p>
+    <ul>
+      <li><code>TALEART_MIGRATE</code>: <code>auto</code> (default), <code>only</code> (migrate, write the schema version and exit 0 without listening or running jobs; a failure exits non-zero) or <code>off</code> (never migrate).</li>
+      <li><code>TALEART_JOBS</code>: <code>on</code> (default) or <code>off</code>, which declares a web-only task. Analytics retention, the tale media migration's continuation and the orphan-file sweepers run only when jobs are on, each under its own PostgreSQL advisory lock, so any number of instances may have jobs on: a job already running elsewhere is skipped.</li>
+      <li><code>TALEART_SWEEP</code>: <code>dry-run</code> (default: the sweepers only log how many orphan files they would remove), <code>on</code> (remove them) or <code>off</code> (never run them). <code>TALEART_SWEEP_INTERVAL_HOURS</code> (default 24) sets how often; the first sweep comes within five minutes of the start. Only files over an hour old that nothing references are swept. A scale deployment sets <code>TALEART_SWEEP=on</code>.</li>
+    </ul>
+    <p>
+      The migrate task writes a <strong>schema version</strong> (a whole number the release raises with any migration change). A task
+      started with <code>TALEART_MIGRATE=off</code> compares it with the version it needs. A newer version is accepted. When it is older, or
+      there is none, the process keeps running and listens, but <code>/api/v1/ready</code> answers 503 naming <code>schema</code>, every other route answers 503
+      and no job starts, until the migrate task has finished. A load balancer therefore never sends it traffic, and the tasks of the previous release keep serving.
+    </p>
+    <h3 id="rolling-deploy">A rolling deploy</h3>
+    <ol>
+      <li>Run one task of the new image with <code>TALEART_MIGRATE=only</code> and wait for it to exit 0. Migrations only go forward and each release must work against the previous release's code.</li>
+      <li>If the new release writes tale media into documents and the previous release still runs, start the web tasks with <code>TALE_MEDIA_MIGRATION=off</code>.</li>
+      <li>Start the new web tasks with <code>TALEART_MIGRATE=off</code> (and <code>TALEART_JOBS=off</code> on all but the tasks that should run the jobs). They report ready once their schema version is current.</li>
+      <li>Stop the tasks of the previous release. Then restart the web tasks with <code>TALE_MEDIA_MIGRATION</code> unset (<code>on</code>).</li>
+    </ol>
+    <p>
+      <code>TALE_MEDIA_MIGRATION</code> is applied at start in every role, before any migration.
     </p>
 
     <h2 id="sign-in-limits">Sign-in limits across instances</h2>

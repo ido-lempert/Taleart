@@ -1,4 +1,4 @@
-import { DELIVERY_API_BASE, MAX_TALE_DOCUMENT_BYTES, PUBLIC_MEDIA_BASE, SDK_BASE, type Health, type User } from '@taleart/contract';
+import { DELIVERY_API_BASE, ErrorCodes, MAX_TALE_DOCUMENT_BYTES, PUBLIC_MEDIA_BASE, SDK_BASE, type Health, type User } from '@taleart/contract';
 import openapiDocument from '@taleart/contract/openapi.json';
 import express from 'express';
 import { MemoryLimiterStore, type LimiterStore, type PasskeyVerifier } from '@taleart/server-access';
@@ -18,7 +18,7 @@ import { deliveryRouter } from './http/delivery.router';
 import { projectFontsRouter } from './http/fonts.router';
 import { frameTypesRouter } from './http/frame-types.router';
 import { OPENAPI_DOCUMENT_PATH, openapiRouter } from './http/openapi.router';
-import { errorHandler, notFoundHandler } from './http/errors';
+import { errorBody, errorHandler, notFoundHandler } from './http/errors';
 import { projectMediaRouter, type ProjectMediaOptions } from './http/project-media.router';
 import { projectsRouter, rolesRouter } from './http/projects.router';
 import { publicMediaRouter } from './http/public-media.router';
@@ -120,6 +120,11 @@ export type { McpOptions } from './http/mcp.router';
 export interface AppOperability {
   /** TALEART_METRICS=on with its token: serves `/metrics`. Left out or null, the path answers 404. */
   metrics?: MetricsOptions | null;
+  /**
+   * The schema watch (AD-20): readiness gains a `schema` check, and while the schema is older than this
+   * release needs (TALEART_MIGRATE=off before the migrate task finished) every other route answers 503.
+   */
+  schema?: { check: () => Promise<void>; isCurrent: () => boolean };
 }
 
 /** The key of `app.locals` that holds the function main.ts calls on shutdown to end open MCP streams. */
@@ -204,13 +209,25 @@ export function createApp(
   // (epic developer experience 10.2). No credential is read.
   app.use(OPENAPI_DOCUMENT_PATH, openapiRouter(openapiDocument));
 
+  // While the schema is older than this release needs, nothing but the probes answers: a request would
+  // meet tables or columns that are not there yet (AD-20). The probes and /metrics stay.
+  const schema = operability.schema;
+  if (schema) {
+    const PROBES = new Set([`${MANAGEMENT_API_BASE}/health`, `${MANAGEMENT_API_BASE}/ready`, METRICS_PATH]);
+    app.use((req, res, next) => {
+      if (schema.isCurrent() || PROBES.has(req.path.toLowerCase().replace(/\/+$/, ''))) return next();
+      res.setHeader('Retry-After', '10');
+      res.status(503).json(errorBody(ErrorCodes.internalError, 'The database schema is older than this release needs; a migration is still to finish. Try again shortly.'));
+    });
+  }
+
   const v1 = express.Router();
   v1.get('/health', (_req, res) => {
     const body: Health = { status: 'ok' };
     res.json(body);
   });
   // Readiness, for a load balancer: the database and storage answer (health above has no dependency).
-  v1.get('/ready', readyHandler(readyChecks(pool, storage)));
+  v1.get('/ready', readyHandler(readyChecks(pool, storage, operability.schema)));
   // Sign-in, sign-out, setup and invitations read cookies only: a request with an Authorization header
   // (an API token) is refused there, so a token never starts, ends or stands in for a session.
   // The sign-in method routes (password sign-in, reset links, the account's and the admins' methods)
