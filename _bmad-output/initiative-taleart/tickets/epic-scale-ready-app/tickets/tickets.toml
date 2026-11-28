@@ -156,6 +156,17 @@ hitl = false
 risk = "medium"
 
 [[entry]]
+id = 18
+type = "story"
+title = "CI runs the tests, the env guard and the S3 contract suite"
+description = "Adds a GitHub Actions workflow that runs nx test and lint on every push and pull request, starts the pinned S3-compatible test backend so the port contract suite runs against a real store, and runs the env contract guard (spine AD-18: contract suites run in CI against a real backing service; no workflow runs tests today because story 1.2 was dropped)."
+verify = "A pull request that breaks the env contract guard, a port contract suite or lint shows a failing check; a clean pull request shows all checks green, including the S3 suite (not skipped)."
+covers = ["R27", "R31"]
+after = [6]
+hitl = true
+risk = "medium"
+
+[[entry]]
 id = 13
 type = "story"
 title = "Docs generator and the scale guide"
