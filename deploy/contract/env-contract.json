@@ -343,7 +343,7 @@
       },
       "secret": false,
       "derived": false,
-      "description": "With EVENT_SINK=buffered: the most events held in process, waiting or being written. A request that would pass it\nanswers 503 with Retry-After and nothing is stored; the Web SDK sends the batch again. Also the loss bound on a hard kill. At least 50, the most events one request carries."
+      "description": "With EVENT_SINK=buffered: the most events held in process, waiting or being written. A request that would pass it\nanswers 503 with Retry-After and nothing is stored; the Web SDK tries the batch once more at its next send (not when the page is closing), then drops it, and does not wait for Retry-After. Also the loss bound on a hard kill. At least 50, the most events one request carries."
     },
     {
       "name": "EVENT_BATCH_SIZE",
