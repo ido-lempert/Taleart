@@ -98,6 +98,8 @@ export interface AppDelivery {
   eventRateLimit?: RateLimitOptions | null;
   /** Where `POST /delivery/v1/events` writes its events (EVENT_SINK); inserted at once when left out. */
   eventSink?: EventSink;
+  /** DELIVERY_CACHE_SECONDS: how long a zone answer without an external user id may be cached publicly; 0 or left out keeps `private, no-cache`. */
+  cacheSeconds?: number;
 }
 
 /** Where the API is reached from outside. */
@@ -272,10 +274,11 @@ export function createApp(
       responseRateLimit: delivery.responseRateLimit,
       eventRateLimit: delivery.eventRateLimit,
       eventSink: delivery.eventSink,
+      cacheSeconds: delivery.cacheSeconds,
     }));
 
   // Published media is public at unguessable URLs (AD-11): no session, no zone or site key.
-  app.use(PUBLIC_MEDIA_BASE, rateLimit(PUBLIC_READ_RATE_LIMIT), publicMediaRouter(pool, storage));
+  app.use(PUBLIC_MEDIA_BASE, rateLimit(PUBLIC_READ_RATE_LIMIT), publicMediaRouter(pool, storage, { cacheSeconds: media.cacheSeconds }));
 
   // The Web SDK bundle for host pages and the test page that renders one zone with it (epic UX
   // rework R13): public, no session and no key.

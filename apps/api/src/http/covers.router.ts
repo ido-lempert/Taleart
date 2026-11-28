@@ -25,7 +25,7 @@ import {
   isAnimatedMedia,
   matchesMagicNumber,
   mediaExtension,
-  sendMediaBytes,
+  sendMediaStream,
 } from './media';
 import { withTags } from './tale-groups.router';
 
@@ -89,14 +89,15 @@ export function coversRouter(pool: Pool, storage: MediaStorage): Router {
         res.status(304).end();
         return;
       }
-      const data = await storage.get(cover.key);
-      if (!data) throw new HttpError(404, ErrorCodes.mediaNotFound, 'This tale group has no cover');
       res.setHeader('Content-Type', cover.contentType);
       // Replacing the cover keeps the URL, so clients revalidate; the ETag is the key.
       res.setHeader('Cache-Control', 'no-cache');
       res.setHeader('ETag', `"${cover.key}"`);
       res.setHeader('X-Content-Type-Options', 'nosniff');
-      sendMediaBytes(req, res, data);
+      if (!(await sendMediaStream(req, res, storage, cover.key))) {
+        for (const name of ['Content-Type', 'Cache-Control', 'ETag', 'X-Content-Type-Options']) res.removeHeader(name);
+        throw new HttpError(404, ErrorCodes.mediaNotFound, 'This tale group has no cover');
+      }
     } catch (err) {
       next(err);
     }

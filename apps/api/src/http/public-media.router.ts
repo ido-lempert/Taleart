@@ -4,12 +4,18 @@ import { findPublishedFont, findPublishedMedia } from '@taleart/server-tales';
 import { Router } from 'express';
 import type { Pool } from 'pg';
 import { HttpError } from './errors';
-import { sendMediaBytes } from './media';
+import { etagMatches, sendMediaStream } from './media';
 
 // Server-made keys are short (`tales/<uuid>.<ext>`); anything far longer is not one.
 const MAX_KEY_LENGTH = 200;
 // Where project font files are stored (`fonts/<uuid>.woff2`).
 const FONT_KEY_PREFIX = 'fonts/';
+
+/** How public media is cached. */
+export interface PublicMediaOptions {
+  /** MEDIA_CACHE_SECONDS: how long a CDN or browser may reuse a file without asking; 0 or left out revalidates every use. */
+  cacheSeconds?: number;
+}
 
 /**
  * Public media (AD-11), mounted at `/media`: `GET /media/<key>` serves the file
@@ -20,8 +26,12 @@ const FONT_KEY_PREFIX = 'fonts/';
  * and no site key, so an `<img>` or `<video>` on any origin loads it. Any other key, including the key of replaced media or of draft,
  * paused or archived content, answers 404 `media_not_found`.
  */
-export function publicMediaRouter(pool: Pool, storage: MediaStorage): Router {
+export function publicMediaRouter(pool: Pool, storage: MediaStorage, options: PublicMediaOptions = {}): Router {
   const router = Router();
+  const seconds = options.cacheSeconds ?? 0;
+  // With a window (MEDIA_CACHE_SECONDS) a CDN or browser may keep the file that long, and serve it stale
+  // for as long again while it revalidates; without one, every use revalidates (AD-23).
+  const cacheControl = seconds > 0 ? `public, max-age=${seconds}, stale-while-revalidate=${seconds}` : 'public, no-cache';
 
   router.use((req, res, next) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
@@ -56,23 +66,27 @@ export function publicMediaRouter(pool: Pool, storage: MediaStorage): Router {
       // A URL's bytes never change (replaced media gets a new key), but it stops
       // being public when its content is unpublished, so clients revalidate on
       // every use: 304 while published, 404 at once after (AD-11).
-      res.setHeader('Cache-Control', 'public, no-cache');
+      res.setHeader('Cache-Control', cacheControl);
       // The key never changes its bytes, so it is the ETag; Express then does not hash the body.
       res.setHeader('ETag', `"${media.key}"`);
-      // A current copy needs no read of the file.
-      if (req.headers['if-none-match'] === `"${media.key}"`) {
+      // A current copy needs no read of the file, and only a published key gets here (AD-23).
+      if (etagMatches(req.headers['if-none-match'], `"${media.key}"`)) {
         res.status(304).end();
         return;
       }
-      const data = await storage.get(media.key);
-      if (!data) {
+      res.setHeader('Content-Type', media.contentType);
+      if (!(await sendMediaStream(req, res, storage, media.key))) {
         res.removeHeader('ETag');
         res.removeHeader('Cache-Control');
+        res.removeHeader('Content-Type');
         throw new HttpError(404, ErrorCodes.mediaNotFound, 'No published media at this URL');
       }
-      res.setHeader('Content-Type', media.contentType);
-      sendMediaBytes(req, res, data);
     } catch (err) {
+      // A failed read answers an error, never a cacheable one that carries the media's validators.
+      if (!res.headersSent) {
+        res.removeHeader('Cache-Control');
+        res.removeHeader('ETag');
+      }
       next(err);
     }
   });

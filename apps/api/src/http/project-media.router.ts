@@ -15,7 +15,7 @@ import { Router, type Response } from 'express';
 import type { Pool } from 'pg';
 import { authorizeParam, caller } from './authorize';
 import { HttpError } from './errors';
-import { declaredMediaType, etagMatches, matchesMagicNumber, mediaExtension, sendMediaBytes } from './media';
+import { declaredMediaType, etagMatches, matchesMagicNumber, mediaExtension, sendMediaStream } from './media';
 
 function logError(msg: string, err: unknown): void {
   console.log(
@@ -55,6 +55,8 @@ export interface ProjectMediaOptions {
   limits?: ProjectMediaLimits;
   /** The most uploads this process streams at once; more answer 429 `upload_busy`. */
   maxConcurrentUploads?: number;
+  /** MEDIA_CACHE_SECONDS: how long public media may be reused without asking (see publicMediaRouter); 0 or left out revalidates. */
+  cacheSeconds?: number;
 }
 
 /** The uploads one process streams at once by default. */
@@ -231,15 +233,14 @@ export function projectMediaRouter(pool: Pool, storage: MediaStorage, options: P
         res.status(304).end();
         return;
       }
-      const data = await storage.get(media.key);
-      if (!data) {
-        res.removeHeader('ETag');
-        res.removeHeader('Cache-Control');
-        throw new HttpError(404, ErrorCodes.mediaNotFound, 'No media of this project has this key');
-      }
       res.setHeader('Content-Type', media.contentType);
       // One byte range is answered, so a video plays and seeks (Safari and iOS need it).
-      sendMediaBytes(req, res, data);
+      if (!(await sendMediaStream(req, res, storage, media.key))) {
+        res.removeHeader('ETag');
+        res.removeHeader('Cache-Control');
+        res.removeHeader('Content-Type');
+        throw new HttpError(404, ErrorCodes.mediaNotFound, 'No media of this project has this key');
+      }
     } catch (err) {
       next(err);
     }

@@ -45,6 +45,8 @@ services:
       DELIVERY_RATE_LIMIT_PER_SECOND: ${DELIVERY_RATE_LIMIT_PER_SECOND:-}
       DATABASE_POOL_MAX: ${DATABASE_POOL_MAX:-20}
       SDK_BUILDS_KEPT: ${SDK_BUILDS_KEPT:-5}
+      MEDIA_CACHE_SECONDS: ${MEDIA_CACHE_SECONDS:-0}
+      DELIVERY_CACHE_SECONDS: ${DELIVERY_CACHE_SECONDS:-0}
       # Every other pass-through API variable of deploy/contract/env-contract.json, empty-safe: empty means the default.
       # NODE_ENV, PORT, MEDIA_DIR and SDK_BUILDS_DIR are set by the image, and RP_ID, RP_ORIGIN and PUBLIC_API_URL
       # derived from TALEART_URL by its entrypoint: a host shell must not change them (contract: composePass false).

@@ -42,6 +42,11 @@ describe('validateEnv', () => {
     expect(validateEnv({ DELIVERY_RATE_LIMIT_BURST: '5', DELIVERY_RATE_LIMIT_PER_SECOND: '0' }, contract).errors).toHaveLength(1);
     expect(validateEnv({ SDK_BUILDS_KEPT: '1' }, contract).errors[0]).toContain('SDK_BUILDS_KEPT');
     expect(validateEnv({ WEB_SDK_FILE: 'sdk.txt' }, contract).errors[0]).toContain('WEB_SDK_FILE');
+    for (const name of ['MEDIA_CACHE_SECONDS', 'DELIVERY_CACHE_SECONDS']) {
+      expect(validateEnv({ [name]: '-1' }, contract).errors[0]).toContain(name);
+      expect(validateEnv({ [name]: 'abc' }, contract).errors[0]).toContain(name);
+      expect(validateEnv({ [name]: '0' }, contract).errors).toEqual([]);
+    }
     expect(validateEnv({ TALE_TEST_ELEMENT_TYPES: 'on', NODE_ENV: 'production' }, contract).errors[0]).toContain('TALE_TEST_ELEMENT_TYPES');
     expect(validateEnv({ TALE_TEST_ELEMENT_TYPES: 'on', NODE_ENV: 'test' }, contract).errors).toEqual([]);
     expect(validateEnv({ PROJECT_MEDIA_MAX_FILES: '0' }, contract).errors[0]).toContain('PROJECT_MEDIA_MAX_FILES');

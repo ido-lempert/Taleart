@@ -18,6 +18,7 @@ import { defaultSdkFiles, hasKeptBuilds, sdkBuildsFromEnv, webSdkFileFromEnv } f
 import { relyingPartyFromEnv, secureCookiesFor } from './auth-config';
 import { createPool, databasePoolMax, migrate } from './db';
 import { configureTestElementTypes } from './element-types-config';
+import { cacheSecondsFromEnv } from './http/media';
 import { ADDRESS_BACKSTOP_FACTOR, deliveryRateLimitFromEnv, trustProxyFromEnv } from './http/rate-limit';
 import { MCP_ENV, mcpEnabledFromEnv } from './http/mcp.router';
 import { type EnvContract, validateEnv } from './env-contract';
@@ -122,6 +123,11 @@ async function start(): Promise<void> {
       maxBytes: positive('PROJECT_MEDIA_MAX_BYTES') ?? DEFAULT_PROJECT_MEDIA_LIMITS.maxBytes,
     },
   };
+  // How long a CDN or browser may reuse public media and viewer-less zone answers without asking (AD-23); 0 revalidates every use.
+  const mediaCacheSeconds = cacheSecondsFromEnv(process.env['MEDIA_CACHE_SECONDS']);
+  const deliveryCacheSeconds = cacheSecondsFromEnv(process.env['DELIVERY_CACHE_SECONDS']);
+  if (mediaCacheSeconds > 0) log('info', `Public media may be cached for ${mediaCacheSeconds} s, and served stale for ${mediaCacheSeconds} s more while revalidating (MEDIA_CACHE_SECONDS)`);
+  if (deliveryCacheSeconds > 0) log('info', `Delivery zone answers without an external user ID may be cached for ${deliveryCacheSeconds} s (DELIVERY_CACHE_SECONDS)`);
   log('info', `Project media at most ${media.limits.maxFiles} files and ${media.limits.maxBytes} bytes each`);
   log(
     'info',
@@ -171,8 +177,8 @@ async function start(): Promise<void> {
     storage,
     auth,
     { publicApiUrl },
-    media,
-    { rateLimit, eventSink },
+    { ...media, cacheSeconds: mediaCacheSeconds },
+    { rateLimit, eventSink, cacheSeconds: deliveryCacheSeconds },
     sdk,
     {},
     { enabled: mcpEnabled, apiBase: `http://127.0.0.1:${port}${MANAGEMENT_API_BASE}` },

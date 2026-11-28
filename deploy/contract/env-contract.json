@@ -679,6 +679,38 @@
       "description": "Image tag. `local` builds the images here; `latest` or a version uses the ones from Docker Hub."
     },
     {
+      "name": "MEDIA_CACHE_SECONDS",
+      "type": "int",
+      "scope": [
+        "api",
+        "compose"
+      ],
+      "min": 0,
+      "defaults": {
+        "code": "0",
+        "compose": "0"
+      },
+      "secret": false,
+      "derived": false,
+      "description": "Seconds a CDN or browser may reuse public media without asking: Cache-Control public, max-age=N, stale-while-revalidate=N. 0 revalidates on every use. Unpublished media can stay visible for up to N + N seconds in a cache, plus the API's 30 s publication cache."
+    },
+    {
+      "name": "DELIVERY_CACHE_SECONDS",
+      "type": "int",
+      "scope": [
+        "api",
+        "compose"
+      ],
+      "min": 0,
+      "defaults": {
+        "code": "0",
+        "compose": "0"
+      },
+      "secret": false,
+      "derived": false,
+      "description": "Seconds a CDN or browser may reuse a Delivery zone answer that has no external user ID header: Cache-Control public, max-age=N with an ETag. 0 keeps private, no-cache. A scheduled start or end, a pause, an unpublish or a revoked key can show up to N seconds late. Answers for an external user ID stay private, no-store."
+    },
+    {
       "name": "TALEART_HTTP_PORT",
       "type": "int",
       "scope": [

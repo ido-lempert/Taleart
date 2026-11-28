@@ -32,7 +32,7 @@ import express, { Router } from 'express';
 import type { Pool } from 'pg';
 import { authorizeParam } from './authorize';
 import { HttpError } from './errors';
-import { declaredMediaType, matchesMagicNumber, mediaExtension, sendMediaBytes } from './media';
+import { declaredMediaType, matchesMagicNumber, mediaExtension, sendMediaStream } from './media';
 import { requiredName, requiredSchedule, requiredSettableStatus } from './validation';
 
 function logError(msg: string, err: unknown): void {
@@ -300,8 +300,7 @@ export function talesRouter(pool: Pool, storage: MediaStorage): Router {
   router.get('/:taleId/media', taleAccess, async (req, res, next) => {
     try {
       const media = await getTaleMedia(pool, req.params.taleId);
-      const data = media && (await storage.get(media.key));
-      if (!media || !data) throw new HttpError(404, ErrorCodes.mediaNotFound, 'This tale has no media');
+      if (!media) throw new HttpError(404, ErrorCodes.mediaNotFound, 'This tale has no media');
       res.setHeader('Content-Type', media.contentType);
       // Replacing media keeps the URL, so clients revalidate; the ETag is the key.
       res.setHeader('Cache-Control', 'no-cache');
@@ -311,7 +310,10 @@ export function talesRouter(pool: Pool, storage: MediaStorage): Router {
         res.status(304).end();
         return;
       }
-      sendMediaBytes(req, res, data);
+      if (!(await sendMediaStream(req, res, storage, media.key))) {
+        for (const name of ['Content-Type', 'Cache-Control', 'ETag', 'X-Content-Type-Options']) res.removeHeader(name);
+        throw new HttpError(404, ErrorCodes.mediaNotFound, 'This tale has no media');
+      }
     } catch (err) {
       next(err);
     }

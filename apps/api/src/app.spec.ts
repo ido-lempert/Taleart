@@ -6044,6 +6044,135 @@ describe('Management API v1: projects and zones', () => {
           expect((await getPublic(urls[0], { 'If-None-Match': etag })).status).toBe(404);
         });
 
+        describe('streamed media and cache validators (AD-22, AD-23)', () => {
+          // The same pool and storage behind a second app with the cache windows set.
+          async function withWindows(media: ProjectMediaOptions, delivery: { cacheSeconds?: number }): Promise<{ at: string; close: () => Promise<void> }> {
+            const windowed = createApp(
+              pool,
+              loadFrameTypeRegistry(frameTypesDir),
+              new LocalDiskStorage(mediaDir),
+              { verifier: fakeVerifier },
+              { publicApiUrl },
+              media,
+              { rateLimit: null, ...delivery },
+            ).listen(0);
+            await new Promise<void>((resolve) => windowed.once('listening', () => resolve()));
+            return {
+              at: `http://127.0.0.1:${(windowed.address() as AddressInfo).port}`,
+              close: () => new Promise<void>((resolve) => windowed.close(() => resolve())),
+            };
+          }
+
+          it('streams public media without reading the whole file, with the ranges and headers of before', async () => {
+            const { urls } = await liveZone();
+            const whole = await getPublic(urls[0]);
+            const bytes = Buffer.from(await whole.arrayBuffer());
+            const read = vi.spyOn(LocalDiskStorage.prototype, 'get').mockRejectedValue(new Error('buffered a whole file'));
+            try {
+              const full = await getPublic(urls[0]);
+              expect(full.status).toBe(200);
+              expect(full.headers.get('content-length')).toBe(String(bytes.length));
+              expect(full.headers.get('accept-ranges')).toBe('bytes');
+              expect(full.headers.get('cache-control')).toBe('public, no-cache');
+              expect(Buffer.from(await full.arrayBuffer()).equals(bytes)).toBe(true);
+
+              const part = await getPublic(urls[0], { Range: 'bytes=2-4' });
+              expect(part.status).toBe(206);
+              expect(part.headers.get('content-range')).toBe(`bytes 2-4/${bytes.length}`);
+              expect(part.headers.get('content-length')).toBe('3');
+              expect(Buffer.from(await part.arrayBuffer()).equals(bytes.subarray(2, 5))).toBe(true);
+
+              const open = await getPublic(urls[0], { Range: 'bytes=2-' });
+              expect(open.status).toBe(206);
+              expect(open.headers.get('content-range')).toBe(`bytes 2-${bytes.length - 1}/${bytes.length}`);
+
+              const tooFar = await getPublic(urls[0], { Range: `bytes=${bytes.length + 5}-` });
+              expect(tooFar.status).toBe(416);
+              expect(tooFar.headers.get('content-range')).toBe(`bytes */${bytes.length}`);
+
+              for (const range of ['bytes=0-1,3-4', 'items=0-1']) {
+                const odd = await getPublic(urls[0], { Range: range });
+                expect([range, odd.status]).toEqual([range, 200]);
+                expect((await odd.arrayBuffer()).byteLength).toBe(bytes.length);
+              }
+
+              const head = await globalThis.fetch(`${origin}${new URL(urls[0]).pathname}`, { method: 'HEAD' });
+              expect(head.status).toBe(200);
+              expect(head.headers.get('content-length')).toBe(String(bytes.length));
+              expect(await head.text()).toBe('');
+            } finally {
+              read.mockRestore();
+            }
+          });
+
+          it('answers 404 without validators when a published file is gone', async () => {
+            const { urls } = await liveZone();
+            const key = new URL(urls[0]).pathname.replace(/^\/media\//, '');
+            rmSync(join(mediaDir, key));
+            const res = await getPublic(urls[0]);
+            expect([res.status, (await res.json()).error.code]).toEqual([404, 'media_not_found']);
+            // Neither the media's ETag nor its Cache-Control stays on the error.
+            expect(res.headers.get('etag')).not.toBe(`"${key}"`);
+            expect(res.headers.get('cache-control')).toBeNull();
+          });
+
+          it('lets MEDIA_CACHE_SECONDS set the media window; a 304 still follows the publication check', async () => {
+            const { l1, urls } = await liveZone();
+            const windowed = await withWindows({ cacheSeconds: 90 }, {});
+            try {
+              const url = `${windowed.at}${new URL(urls[0]).pathname}`;
+              const first = await globalThis.fetch(url);
+              expect(first.status).toBe(200);
+              expect(first.headers.get('cache-control')).toBe('public, max-age=90, stale-while-revalidate=90');
+              const etag = first.headers.get('etag') ?? '';
+              const read = vi.spyOn(LocalDiskStorage.prototype, 'getStream');
+              const same = await globalThis.fetch(url, { headers: { 'If-None-Match': etag } });
+              expect(same.status).toBe(304);
+              expect(read).not.toHaveBeenCalled();
+              read.mockRestore();
+              await expectStatus('tales', l1.id, 'paused', 200);
+              clearPublicFontCache();
+              const gone = await globalThis.fetch(url, { headers: { 'If-None-Match': etag } });
+              expect([gone.status, gone.headers.get('cache-control')]).toEqual([404, null]);
+            } finally {
+              await windowed.close();
+            }
+          });
+
+          it('lets DELIVERY_CACHE_SECONDS cache a zone answer by key only, never one with an external user ID', async () => {
+            const zone = await createZone();
+            await post(`/zones/${zone.id}/frame`, { type: 'bar', settings: {} });
+            const { key } = await issue(zone.id);
+            const [token, slug] = key.split('|');
+            const windowed = await withWindows({}, { cacheSeconds: 60 });
+            try {
+              const get = (headers: Record<string, string> = {}) =>
+                globalThis.fetch(`${windowed.at}/delivery/v1/zone?zone=${encodeURIComponent(slug)}`, {
+                  headers: { Authorization: `Bearer ${token}`, ...headers },
+                });
+              const first = await get();
+              expect(first.status).toBe(200);
+              expect(first.headers.get('cache-control')).toBe('public, max-age=60');
+              expect(first.headers.get('vary')).toContain('Authorization');
+              const etag = first.headers.get('etag') ?? '';
+              expect(etag).toBeTruthy();
+              const same = await get({ 'If-None-Match': etag, 'Cache-Control': 'max-age=0' });
+              expect(same.status).toBe(304);
+              await patch(`/zones/${zone.id}/frame`, { type: 'banner' });
+              const changed = await get({ 'If-None-Match': etag, 'Cache-Control': 'max-age=0' });
+              expect(changed.status).toBe(200);
+              expect(changed.headers.get('etag')).not.toBe(etag);
+
+              const viewer = await get({ [EXTERNAL_USER_ID_HEADER]: encodeExternalUserIdHeader('user-1') as string, 'If-None-Match': etag });
+              expect(viewer.status).toBe(200);
+              expect(viewer.headers.get('cache-control')).toBe('private, no-store');
+              expect(viewer.headers.get('etag')).toBeNull();
+            } finally {
+              await windowed.close();
+            }
+          });
+        });
+
         it('copies a group as a draft with its tales keeping their statuses; a shared key is public while a published tale uses it', async () => {
           const { zone, group, l1, l2, urls } = await liveZone();
           await expectStatus('tales', l2.id, 'paused', 200);

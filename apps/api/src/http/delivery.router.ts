@@ -82,6 +82,11 @@ function requireDeliveryKey(pool: Pool): RequestHandler {
 
 /** How the Delivery API builds its responses. */
 export interface DeliveryOptions {
+  /**
+   * DELIVERY_CACHE_SECONDS: how long a CDN or browser may reuse a zone answer without asking, for a
+   * request with no external user id; 0 or left out keeps `private, no-cache` (AD-23).
+   */
+  cacheSeconds?: number;
   /** The API's public origin (PUBLIC_API_URL), which media URLs start with. */
   publicApiUrl: string;
   /** The frame types, whose schema defaults fill each frame's missing settings (AD-5). */
@@ -240,8 +245,8 @@ export function deliveryRouter(pool: Pool, options: DeliveryOptions): Router {
           })),
         })),
       };
-      // `private` keeps every zone answer out of shared caches, and it varies by key (and by slug,
-      // which is in the URL) and by the external user ID header.
+      // The answer varies by key (and by slug, which is in the URL) and by the external user ID header;
+      // below it stays `private` unless DELIVERY_CACHE_SECONDS allows a viewer-less answer to be shared.
       res.setHeader('Vary', `Authorization, ${EXTERNAL_USER_ID_HEADER}`);
       if (perViewer) {
         // An answer for one viewer (epic targeting R5) is never kept by any cache, carries no ETag
@@ -255,7 +260,11 @@ export function deliveryRouter(pool: Pool, options: DeliveryOptions): Router {
       }
       // Browsers keep the zone and revalidate it on every load (NFR-006): Express's ETag answers 304
       // while nothing changed, so a pause or unpublish still shows at once.
-      res.setHeader('Cache-Control', 'private, no-cache');
+      // With a window (DELIVERY_CACHE_SECONDS) a viewer-less answer may sit in a shared cache that long:
+      // the key is in Vary, and the ETag is Express's hash of the body, so it changes with any tale,
+      // placement, theme or schedule state in the answer.
+      const seconds = options.cacheSeconds ?? 0;
+      res.setHeader('Cache-Control', seconds > 0 ? `public, max-age=${seconds}` : 'private, no-cache');
       res.json(body);
     } catch (err) {
       next(err);

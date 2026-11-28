@@ -114,6 +114,8 @@ Browsers register passkeys only on `https://` addresses and on `http://localhost
 | `DATABASE_POOL_MAX` | no | `20` | Database connections the API holds. |
 | `SDK_BUILDS_KEPT` | no | `5` | Web SDK builds kept at their pinned URLs. |
 | `MEDIA_STORAGE` | no | `disk` | `disk` keeps media in the `media` volume. `s3` keeps it in an S3 bucket: set `S3_BUCKET` and `S3_REGION`, optionally `S3_ENDPOINT` (an S3-compatible store; path-style addressing) and `S3_PREFIX` (a folder in the bucket). The bucket must stay private: the API decides what is public and streams the file. AWS credentials come from the standard AWS chain (`AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` set on the `api` service, or an instance, task or pod role); TaleArt has no variable for them. |
+| `MEDIA_CACHE_SECONDS` | no | `0` | Seconds a CDN or browser may reuse public media without asking (`Cache-Control: public, max-age=N, stale-while-revalidate=N`). `0` revalidates on every use. Unpublished media can stay visible for up to N plus N seconds in a cache, plus the API's 30 s publication cache. |
+| `DELIVERY_CACHE_SECONDS` | no | `0` | Seconds a CDN or browser may reuse a Delivery zone answer that has no external user ID (`public, max-age=N` with an ETag). `0` keeps `private, no-cache`. A schedule start or end, a pause, an unpublish or a revoked key can show up to N seconds late. Answers for an external user ID stay `private, no-store`. |
 
 The API also reads `PROJECT_MEDIA_MAX_FILES`, `PROJECT_MEDIA_MAX_BYTES`, `RP_ID`, `RP_ORIGIN` and
 `PUBLIC_API_URL` (the last three are derived from `TALEART_URL`; set them in `docker-compose.yml` under `api`
