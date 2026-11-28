@@ -249,6 +249,7 @@ export async function finishSecondStep(
     await throttle.failed(outcome.throttleKey);
     throw new TwoFactorCodeInvalidError();
   }
+  await throttle.succeeded(outcome.throttleKey);
   return outcome.signedIn;
 }
 
@@ -290,6 +291,7 @@ export async function turnOffTotp(
     await throttle.failed(throttleKey);
     throw new TwoFactorCodeInvalidError();
   }
+  await throttle.succeeded(throttleKey);
 }
 
 /**
@@ -422,5 +424,6 @@ export async function finishEnrolStep(
     await throttle.failed(outcome.throttleKey);
     throw new TwoFactorCodeInvalidError();
   }
+  await throttle.succeeded(outcome.throttleKey);
   return { signedIn: outcome.signedIn, recoveryCodes: outcome.recoveryCodes };
 }

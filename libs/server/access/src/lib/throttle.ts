@@ -30,8 +30,8 @@ const PASSWORD_LIMITER = 'password';
  * Every username counts, known or not, so the answer does not show whether a username exists.
  *
  * The counts live in a {@link LimiterStore} (AD-21): the in-memory one by default, where several API processes would
- * each keep their own. Only a failed attempt writes. A success writes nothing, so failures are not cleared by one:
- * they end an hour after the last failure. The attempts still running in this process count as failures until they
+ * each keep their own. Only a failed attempt adds to a count. A success clears the username's failures, but only when
+ * it has some (one read), so the common success writes nothing. The attempts still running in this process count as failures until they
  * finish, so overlapping guesses cannot all pass the check.
  */
 export class PasswordThrottle {
@@ -86,5 +86,10 @@ export class PasswordThrottle {
   /** Counts a failed attempt. */
   async failed(key: string): Promise<void> {
     await this.limiter.fail(key);
+  }
+
+  /** Clears the username's failures after a successful sign-in; writes only when it has some. */
+  async succeeded(key: string): Promise<void> {
+    await this.limiter.succeeded(key);
   }
 }

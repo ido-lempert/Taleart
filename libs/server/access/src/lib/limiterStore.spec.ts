@@ -34,6 +34,13 @@ describe('memory limiter store', () => {
     expect((await store.get('l', 'k'))?.count).toBe(2);
   });
 
+  it('forgets a key on clear', async () => {
+    const store = new MemoryLimiterStore(() => 0);
+    await store.recordFailure('l', 'k', { max: 5, windowMs: 1_000 });
+    await store.clear('l', 'k');
+    expect(await store.get('l', 'k')).toBeNull();
+  });
+
   it('keeps limiters and keys apart', async () => {
     const store = new MemoryLimiterStore(() => 0);
     const rule = { max: 5, windowMs: 1_000 };

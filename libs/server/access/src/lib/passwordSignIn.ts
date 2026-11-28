@@ -136,7 +136,7 @@ export async function signInWithPassword(
   // failure, a success writes nothing.
   const release = await throttle.begin(key);
   try {
-    return await attemptPasswordSignIn(db, input, key);
+    return await attemptPasswordSignIn(db, throttle, input, key);
   } catch (err) {
     if (err instanceof SignInFailedError) await throttle.failed(key);
     throw err;
@@ -147,6 +147,7 @@ export async function signInWithPassword(
 
 async function attemptPasswordSignIn(
   db: Db,
+  throttle: PasswordThrottle,
   input: { username: string; password: string },
   key: string,
 ): Promise<PasswordSignInResult> {
@@ -177,10 +178,11 @@ async function attemptPasswordSignIn(
   }
   if (!(await verifyPassword(input.password, row.passwordHash))) return refuse();
 
-  // The password is right: nothing is written. Wrong codes count toward the same username's throttle, and five wrong
-  // codes end the second step. A user with an authenticator app gets no session until the code is right. While the
+  // The password is right, so its failures end here (a write only when it has some); wrong codes count again from
+  // zero, and five wrong codes end the second step. A user with an authenticator app gets no session until the code is right. While the
   // two-factor mode is required, a user without an app gets no session either, until they have set one up and
   // confirmed a code.
+  await throttle.succeeded(key);
   if (await totpEnrolled(db, row.id)) return { secondStep: await beginSecondStep(db, row.id, key) };
   if (settings.twoFactorMode === 'required') return { enrolment: await beginEnrolStep(db, row.id, key) };
 
@@ -220,6 +222,7 @@ export async function setOwnPassword(
       await throttle.failed(username);
       throw new PasswordIncorrectError();
     }
+    await throttle.succeeded(username);
   } else {
     username = normalizeUsername(input.username);
   }

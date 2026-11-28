@@ -33,31 +33,33 @@ describe('password throttle', () => {
     expect(await throttle.waitMs('grace')).toBe(0);
   });
 
-  it('writes nothing for an attempt that does not fail, so a success does not clear earlier failures', async () => {
+  it('clears a username after a success', async () => {
+    const throttle = new PasswordThrottle(() => 0);
+    for (let i = 0; i < 6; i++) await throttle.failed('ada');
+    await throttle.succeeded('ada');
+    expect(await throttle.waitMs('ada')).toBe(0);
+  });
+
+  it('writes nothing for a success on a username with no failures', async () => {
     const writes: string[] = [];
     const store: LimiterStore = {
       get: () => Promise.resolve(null),
       recordFailure: (limiter, key) => {
-        writes.push(`${limiter}:${key}`);
+        writes.push(`fail:${limiter}:${key}`);
         return Promise.resolve({ count: 1, expiresAt: 1 });
+      },
+      clear: (limiter, key) => {
+        writes.push(`clear:${limiter}:${key}`);
+        return Promise.resolve();
       },
     };
     const throttle = new PasswordThrottle(() => 0, store);
-    const release = await throttle.begin('ada');
-    release();
+    (await throttle.begin('ada'))();
+    await throttle.succeeded('ada');
     expect(await throttle.waitMs('ada')).toBe(0);
     expect(writes).toEqual([]);
     await throttle.failed('ada');
-    expect(writes).toEqual(['password:ada']);
-  });
-
-  it('keeps earlier failures after a success: they end an hour after the last one', async () => {
-    let t = 0;
-    const throttle = new PasswordThrottle(() => t);
-    for (let i = 0; i < 6; i++) await throttle.failed('ada');
-    expect(await throttle.waitMs('ada')).toBeGreaterThan(0);
-    t += 60 * 60_000;
-    expect(await throttle.waitMs('ada')).toBe(0);
+    expect(writes).toEqual(['fail:password:ada']);
   });
 
   it('keeps a username that is waiting when other names fill the store', async () => {
@@ -81,6 +83,7 @@ describe('password throttle', () => {
     const broken: LimiterStore = {
       get: () => Promise.reject(new Error('down')),
       recordFailure: () => Promise.reject(new Error('down')),
+      clear: () => Promise.reject(new Error('down')),
     };
     const throttle = new PasswordThrottle(() => 0, broken);
     await expect(throttle.begin('ada')).rejects.toBeInstanceOf(LimiterUnavailableError);

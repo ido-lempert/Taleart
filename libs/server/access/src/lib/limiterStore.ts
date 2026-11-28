@@ -23,8 +23,9 @@ export interface CounterState {
 
 /**
  * Where the credential limiters keep their failure counters (AD-21). A store holds nothing but the limiter name and
- * key (an address or a username key), a counter and an expiry. Only failed attempts write: a read and a successful
- * attempt never do. Both calls may fail (a shared store can be down); {@link FailureLimiter} turns that into
+ * key (an address or a username key), a counter and an expiry. Only failures add to a counter; a read never writes,
+ * and a successful attempt clears its key only when the key has failures (one read, a delete only when a counter
+ * exists), so the common success writes nothing. The calls may fail (a shared store can be down); {@link FailureLimiter} turns that into
  * {@link LimiterUnavailableError}, so credential limits fail closed.
  */
 export interface LimiterStore {
@@ -35,6 +36,8 @@ export interface LimiterStore {
    * its open window is not written again; its counter is answered as it is.
    */
   recordFailure(limiter: string, key: string, rule: FailureRule): Promise<CounterState>;
+  /** Forgets the key's counter. Callers read first and call it only when a counter exists. */
+  clear(limiter: string, key: string): Promise<void>;
 }
 
 /** The most counters the in-memory store keeps; beyond it the least valuable one is forgotten. */
@@ -87,6 +90,11 @@ export class MemoryLimiterStore implements LimiterStore {
     this.map.set(id, entry);
     if (this.map.size > this.maxKeys) this.evictOne(t);
     return Promise.resolve({ count: entry.count, expiresAt: entry.expiresAt });
+  }
+
+  clear(limiter: string, key: string): Promise<void> {
+    this.map.delete(`${limiter}\u0000${key}`);
+    return Promise.resolve();
   }
 
   /**
@@ -172,6 +180,16 @@ export class FailureLimiter {
   async fail(key: string): Promise<CounterState> {
     try {
       return await this.store.recordFailure(this.name, key, this.rule);
+    } catch (err) {
+      throw new LimiterUnavailableError(err);
+    }
+  }
+
+  /** Ends a key's failures after a success: reads first and deletes only when a counter exists. */
+  async succeeded(key: string): Promise<void> {
+    if (!(await this.read(key))) return;
+    try {
+      await this.store.clear(this.name, key);
     } catch (err) {
       throw new LimiterUnavailableError(err);
     }

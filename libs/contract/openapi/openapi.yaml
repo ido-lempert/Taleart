@@ -348,8 +348,8 @@ paths:
         the same 401 `sign_in_failed`. Failures are throttled per address (10
         failures per one-minute window) and per username: after 5 failures the username
         waits 30 s, doubling per further failure up to 15 minutes; while it waits
-        the answer is 429 `rate_limited` with `Retry-After`. A success writes
-        nothing and does not clear them; they end an hour after the last failure. A user who has set up an authenticator app is not signed
+        the answer is 429 `rate_limited` with `Retry-After`. A success clears the
+        username's failures. A user who has set up an authenticator app is not signed
         in by the password alone: the response is 200 `SecondStepRequired`, sets no
         session cookie and sets the challenge cookie; the sign-in is finished with
         `POST /auth/second-step`. When the install's two-factor mode is `required` and the

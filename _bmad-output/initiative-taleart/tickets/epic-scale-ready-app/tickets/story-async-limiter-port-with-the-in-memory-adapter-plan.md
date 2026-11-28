@@ -25,7 +25,7 @@ context:
 **Approach:** An async `LimiterStore` port with fixed-window failure counters and an in-memory adapter as the only, default adapter. The password throttle, the API-token failure limit, the sign-in address limit and the provider-flow address limit all go through it; every call site becomes async.
 
 **Decisions (owner, 2026-11-28: "continue by yourself" on the feature branch; my recommended picks taken):**
-1. A successful attempt **never writes** (AD-21 wins over the old "a success clears the username's failures"): failures end by their window. `throttle.succeeded` is removed and the spec "clears a username after a success" is replaced by one that pins no write on success.
+1. A success clears its key's failures only when the key has some (one read, a delete only when a counter exists), so the common success writes nothing (owner rule in AD-21; supersedes my first pick of never clearing, 2026-11-28). Port gains `clear`; `throttle.succeeded` is kept, async. The spec "clears a username after a success" is kept, plus one pinning no write on a success with no failures.
 2. The in-process password check keeps its overlap guarantee without a write: attempts in flight in this process count as failures until they finish (`FailureLimiter.hold`); across instances overlap is bounded by in-flight attempts per instance.
 3. Address limits keep their option names (`RateLimitOptions`, burst and perSecond) and become `burst` failures per fixed window of `burst / perSecond` seconds.
 4. Provider-flow limit: a start always counts (it creates a flow); a callback counts only when refused. Sign-in address limit: a refused attempt (any thrown error) counts, a success writes nothing.
@@ -54,7 +54,7 @@ context:
 ## Code Map
 
 - `libs/server/access/src/lib/limiterStore.ts` -- NEW: `LimiterStore` port, `MemoryLimiterStore`, `FailureLimiter` (hold, read, fail, begin), `LimiterUnavailableError`.
-- `libs/server/access/src/lib/throttle.ts` -- `PasswordThrottle` over the port; async `waitMs`, `begin`, `failed`; `succeeded` removed.
+- `libs/server/access/src/lib/throttle.ts` -- `PasswordThrottle` over the port; async `waitMs`, `begin`, `failed`, `succeeded`.
 - `libs/server/access/src/lib/passwordSignIn.ts`, `twoFactor.ts` -- async call sites; failures counted after refusal only.
 - `apps/api/src/http/credentials.ts` -- API-token failures through `FailureLimiter`.
 - `apps/api/src/http/sign-in-methods.router.ts` -- `underAddressLimit` replaces `takeAddressAttempt`; shared store.
