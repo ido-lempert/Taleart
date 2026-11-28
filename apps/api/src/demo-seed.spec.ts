@@ -128,12 +128,15 @@ describe('the demo seed (TALEART_SEED_DEMO=true)', () => {
     }
   }, 120_000);
 
+  // DROP DATABASE ... WITH (FORCE) takes about 10 s while the other test projects use the same Postgres (measured: 9.7 to
+  // 10.7 s in parallel runs; server.close and pool.end take 1 ms), which is the default 10 s hook timeout. It did so before
+  // epic 14 too. Like CREATE DATABASE in beforeAll, it gets a generous explicit timeout.
   afterAll(async () => {
     await new Promise((resolve) => server?.close(resolve));
     await pool?.end();
     await withMaintenance(`DROP DATABASE IF EXISTS "${databaseName}" WITH (FORCE)`);
     if (mediaDir) rmSync(mediaDir, { recursive: true, force: true });
-  });
+  }, 120_000);
 
   it('makes the demo project for the first admin, with no error, and leaves no token behind', async () => {
     expect(logs.filter((l) => l.startsWith('error:'))).toEqual([]);
