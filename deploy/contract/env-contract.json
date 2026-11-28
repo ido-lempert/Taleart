@@ -624,6 +624,49 @@
       "description": "Bench only: where the result file is written, relative to the repository root."
     },
     {
+      "name": "BENCH_TARGET_URL",
+      "type": "string",
+      "scope": [
+        "test"
+      ],
+      "secret": false,
+      "derived": false,
+      "description": "Bench only: runs the scenario against an API that is already running at this address (such as a deployed profile) instead of starting its own. It starts nothing, seeds nothing and writes only beacons. A host that is not localhost, a loopback address or a private network address needs BENCH_ALLOW_REMOTE=yes, and then BENCH_PROFILE, BENCH_REGION and BENCH_API_INSTANCE too. Not together with BENCH_DATABASE_URL."
+    },
+    {
+      "name": "BENCH_TARGET_KEYS",
+      "type": "string",
+      "scope": [
+        "test"
+      ],
+      "secret": true,
+      "derived": false,
+      "description": "Bench only: the zone keys (tak_...) of the target's zones, separated by commas; the only source of keys in target mode, since the target stores them hashed."
+    },
+    {
+      "name": "BENCH_ALLOW_REMOTE",
+      "type": "string",
+      "scope": [
+        "test"
+      ],
+      "secret": false,
+      "derived": false,
+      "description": "Bench only: `yes` confirms a target that is not localhost, a loopback address or a private network address. The bench writes beacons into its target."
+    },
+    {
+      "name": "BENCH_BEACONS",
+      "type": "string",
+      "scope": [
+        "test"
+      ],
+      "defaults": {
+        "code": "on"
+      },
+      "secret": false,
+      "derived": false,
+      "description": "Bench only, target mode: `off` sends reads only, with no beacon written into the target."
+    },
+    {
       "name": "TALEART_URL",
       "type": "string",
       "scope": [

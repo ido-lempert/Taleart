@@ -3,6 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { cpus, totalmem } from 'node:os';
 import { join, resolve } from 'node:path';
+import { readTarget } from './target.mjs';
 
 export const ROOT = resolve(import.meta.dirname, '../../..');
 export const DEFAULT_BENCH_DATABASE_URL = 'postgres://taleart:taleart@localhost:5432/taleart_bench';
@@ -76,8 +77,9 @@ function runIdFrom(value) {
 
 /** The run's settings from the environment. */
 export function readConfig(env = process.env) {
+  const target = readTarget(env);
   const databaseUrl = env['BENCH_DATABASE_URL'] || DEFAULT_BENCH_DATABASE_URL;
-  const databaseName = benchDatabaseName(databaseUrl, [env['DATABASE_URL'], env['TEST_DATABASE_URL']]);
+  const databaseName = target ? null : benchDatabaseName(databaseUrl, [env['DATABASE_URL'], env['TEST_DATABASE_URL']]);
   const number = (name, raw, fallback) => {
     const value = raw ? Number(raw) : fallback;
     if (!Number.isFinite(value) || value <= 0) throw new Error(`${name} must be a number above 0`);
@@ -89,7 +91,9 @@ export function readConfig(env = process.env) {
   };
   const here = { name: 'local', vcpus: cpus().length, memoryGiB: Math.round((totalmem() / 2 ** 30) * 10) / 10 };
   return {
-    databaseUrl,
+    mode: target ? 'target' : 'local',
+    target,
+    databaseUrl: target ? null : databaseUrl,
     databaseName,
     profile: env['BENCH_PROFILE'] || 'local',
     region: env['BENCH_REGION'] || 'local',

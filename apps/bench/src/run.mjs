@@ -136,11 +136,11 @@ function cpuTimes() {
   return cpus().reduce((sum, cpu) => ({ idle: sum.idle + cpu.times.idle, total: sum.total + Object.values(cpu.times).reduce((a, b) => a + b, 0) }), { idle: 0, total: 0 });
 }
 
-/** One step at one rate: the scenario's requests, percentiles of every response time, the host's CPU and the database's connections. */
+/** One step at one rate: the scenario's requests, percentiles of every response time, and (with a sampler) the host's CPU and the database's connections. */
 async function runStep({ base, requests, rate, config, sampler }) {
   const times = [];
   const cpuBefore = cpuTimes();
-  sampler.reset();
+  sampler?.reset();
   const instance = autocannon({
     url: base,
     connections: config.connections,
@@ -162,8 +162,8 @@ async function runStep({ base, requests, rate, config, sampler }) {
     p50Ms: round1(percentile(times, 50)),
     p95Ms: round1(percentile(times, 95)),
     p99Ms: round1(percentile(times, 99)),
-    cpuIdlePercent: round1(Math.min(100, Math.max(0, idle))),
-    peakDatabaseConnections: sampler.peak(),
+    // Against a target, this machine's CPU is the load tool's, not the API's, and the database is not ours to look at.
+    ...(sampler ? { cpuIdlePercent: round1(Math.min(100, Math.max(0, idle))), peakDatabaseConnections: sampler.peak() } : {}),
   };
   return { ...step, passed: stepPassed(step, TARGET_P95_MS) };
 }
@@ -184,6 +184,95 @@ async function connectionSampler(config) {
     }
   }, 500);
   return { max, version, reset: () => (peak = 0), peak: () => peak, stop: async () => (clearInterval(timer), client.end()) };
+}
+
+/** Warm-up, then the rates in turn until one fails the target. Returns the steps. */
+async function measure({ base, requests, config, sampler, log, assertAlive }) {
+  log('Warming up');
+  await runStep({ base, requests, rate: config.rates[0], config: { ...config, stepSeconds: 3 }, sampler });
+  const steps = [];
+  for (const rate of config.rates) {
+    const step = await runStep({ base, requests, rate, config, sampler });
+    assertAlive?.();
+    steps.push(step);
+    log(`${rate}/s asked: ${step.requestsPerSecond}/s served, p95 ${step.p95Ms} ms, ${step.failures} failures${step.passed ? '' : ' (stop)'}`);
+    if (!step.passed) break;
+  }
+  return steps;
+}
+
+/** The scenario block of a result, shared by both modes. */
+function scenarioBlock(config, zones, beacons) {
+  return {
+    id: SCENARIO_ID,
+    version: SCENARIO_VERSION,
+    zones,
+    readShare: beacons ? READ_SHARE : 1,
+    beaconShare: beacons ? BEACON_SHARE : 0,
+    connections: config.connections,
+    stepSeconds: config.stepSeconds,
+    tool: { name: 'autocannon', version: JSON.parse(readFileSync(join(ROOT, 'node_modules/autocannon/package.json'), 'utf8')).version },
+  };
+}
+
+/** Validates a result against the schema and writes it; nothing is written when it does not match. */
+function writeResult(result, config) {
+  const checked = validateBenchResult(result);
+  if (!checked.ok) throw new Error(`The result does not match its schema:\n${checked.errors.join('\n')}`);
+  mkdirSync(dirname(config.resultFile), { recursive: true });
+  writeFileSync(config.resultFile, JSON.stringify(result, null, 2) + '\n');
+  return result;
+}
+
+/**
+ * Target mode: the scenario against a running API at config.target.baseUrl with the keys it is given. Makes only
+ * GET /delivery/v1/zone and POST /delivery/v1/events calls. Nothing is written when a key is refused.
+ */
+export async function runTarget(config, log = (message) => console.error(message)) {
+  const { baseUrl, keys, beacons } = config.target;
+  const startedAt = new Date();
+  log(`Target ${baseUrl}: ${keys.length} key(s), beacons ${beacons ? 'on (events are written into the target)' : 'off (reads only)'}`);
+  const visitor = randomUUID();
+  const zones = [];
+  for (const [index, key] of keys.entries()) {
+    const delivered = await fetch(`${baseUrl}/delivery/v1/zone`, { headers: { authorization: `Bearer ${key}`, 'x-taleart-visitor': visitor }, signal: AbortSignal.timeout(15_000) }).catch((err) => {
+      throw new Error(`BENCH_TARGET_URL ${baseUrl} did not answer GET /delivery/v1/zone for key ${index + 1} of ${keys.length}: ${err.cause?.code ?? err.message}`);
+    });
+    if (!delivered.ok) throw new Error(`GET /delivery/v1/zone answered ${delivered.status} for key ${index + 1} of ${keys.length}`);
+    const body = await delivered.json().catch(() => ({}));
+    const groupId = body.taleGroups?.[0]?.id;
+    if (beacons && !groupId) throw new Error(`The zone of key ${index + 1} of ${keys.length} delivers no tale group: a beacon needs one (BENCH_BEACONS=off runs reads only)`);
+    zones.push({ key, groupId });
+  }
+  const requests = buildRequests(zones, visitor, new Date(), { beacons, zoneCount: zones.length });
+  if (beacons) {
+    const beacon = requests.at(-1);
+    const sent = await fetch(`${baseUrl}${beacon.path}`, { method: 'POST', headers: beacon.headers, body: beacon.body, signal: AbortSignal.timeout(15_000) }).catch((err) => {
+      throw new Error(`BENCH_TARGET_URL ${baseUrl} did not answer POST ${beacon.path}: ${err.cause?.code ?? err.message}`);
+    });
+    const accepted = await sent.json().catch(() => ({}));
+    if (sent.status !== 202 || !(accepted.accepted > 0)) throw new Error(`The scenario's beacon was not kept: ${sent.status} ${JSON.stringify(accepted)}`);
+  }
+  const steps = await measure({ base: baseUrl, requests, config, sampler: null, log });
+  const result = {
+    schemaVersion: '1.1.0',
+    source: { mode: 'target', baseUrl, beacons },
+    runId: config.runId,
+    startedAt: startedAt.toISOString(),
+    finishedAt: new Date().toISOString(),
+    appVersion: appVersion(),
+    contractVersion: contractVersion(),
+    profile: config.profile,
+    region: config.region,
+    instances: { api: config.apiInstance, database: config.databaseInstance },
+    database: null,
+    scenario: scenarioBlock(config, zones.length, beacons),
+    target: { p95Ms: TARGET_P95_MS, floorRequestsPerSecond: FLOOR_REQUESTS_PER_SECOND },
+    steps,
+    result: summarize(steps, FLOOR_REQUESTS_PER_SECOND),
+    headroom: { cpu: null, database: null },
+  };
+  return writeResult(result, config);
 }
 
 /** Runs the whole benchmark and returns the result object (validated against the schema). */
@@ -210,20 +299,12 @@ export async function runBench(config, log = (message) => console.error(message)
       throw new Error(`The scenario's beacon was not kept: ${beacon.status} ${JSON.stringify(accepted)}`);
     }
     sampler = await connectionSampler(config);
-    log('Warming up');
-    await runStep({ base, requests, rate: config.rates[0], config: { ...config, stepSeconds: 3 }, sampler });
-    const steps = [];
-    for (const rate of config.rates) {
-      const step = await runStep({ base, requests, rate, config, sampler });
-      api.assertAlive();
-      steps.push(step);
-      log(`${rate}/s asked: ${step.requestsPerSecond}/s served, p95 ${step.p95Ms} ms, ${step.failures} failures${step.passed ? '' : ' (stop)'}`);
-      if (!step.passed) break;
-    }
+    const steps = await measure({ base, requests, config, sampler, log, assertAlive: api.assertAlive });
     const summary = summarize(steps, FLOOR_REQUESTS_PER_SECOND);
     const shown = steps.filter((s) => s.passed).at(-1) ?? steps.at(-1);
     const result = {
-      schemaVersion: '1.0.0',
+      schemaVersion: '1.1.0',
+      source: { mode: 'local', beacons: true },
       runId: config.runId,
       startedAt: startedAt.toISOString(),
       finishedAt: new Date().toISOString(),
@@ -233,16 +314,7 @@ export async function runBench(config, log = (message) => console.error(message)
       region: config.region,
       instances: { api: config.apiInstance, database: config.databaseInstance },
       database: { name: config.databaseName, postgresVersion: sampler.version },
-      scenario: {
-        id: SCENARIO_ID,
-        version: SCENARIO_VERSION,
-        zones: zones.length,
-        readShare: READ_SHARE,
-        beaconShare: BEACON_SHARE,
-        connections: config.connections,
-        stepSeconds: config.stepSeconds,
-        tool: { name: 'autocannon', version: JSON.parse(readFileSync(join(ROOT, 'node_modules/autocannon/package.json'), 'utf8')).version },
-      },
+      scenario: scenarioBlock(config, zones.length, true),
       target: { p95Ms: TARGET_P95_MS, floorRequestsPerSecond: FLOOR_REQUESTS_PER_SECOND },
       steps,
       result: summary,
@@ -255,11 +327,7 @@ export async function runBench(config, log = (message) => console.error(message)
         },
       },
     };
-    const checked = validateBenchResult(result);
-    if (!checked.ok) throw new Error(`The result does not match its schema:\n${checked.errors.join('\n')}`);
-    mkdirSync(dirname(config.resultFile), { recursive: true });
-    writeFileSync(config.resultFile, JSON.stringify(result, null, 2) + '\n');
-    return result;
+    return writeResult(result, config);
   } finally {
     if (sampler) await sampler.stop().catch(() => undefined);
     if (api) {

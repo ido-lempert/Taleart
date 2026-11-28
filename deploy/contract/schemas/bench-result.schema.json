@@ -2,54 +2,169 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/ido-lempert/Taleart/blob/main/deploy/contract/schemas/bench-result.schema.json",
   "title": "TaleArt benchmark result",
-  "description": "What `apps/bench` writes after one run of its fixed scenario (spine AD-27). The schema is versioned with schemaVersion: a field is added in a minor version, anything else is a major one.",
+  "description": "What `apps/bench` writes after one run of its fixed scenario (spine AD-27). The schema is versioned with schemaVersion: a field is added in a minor version, anything else is a major one. 1.1.0 adds `source` and allows null `database`, `headroom.cpu` and `headroom.database` for a run against a deployed target, where they cannot be measured; a 1.0.0 result stays valid and strict.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schemaVersion", "runId", "startedAt", "finishedAt", "appVersion", "contractVersion", "profile", "region", "instances", "database", "scenario", "target", "steps", "result", "headroom"],
+  "required": ["schemaVersion", "runId", "startedAt", "finishedAt", "appVersion", "contractVersion", "profile", "region", "instances", "scenario", "target", "steps", "result", "headroom"],
   "properties": {
-    "schemaVersion": { "const": "1.0.0" },
-    "runId": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{5,79}$", "description": "The benchmark run id that docs figures cite." },
-    "startedAt": { "type": "string", "format": "date-time" },
-    "finishedAt": { "type": "string", "format": "date-time" },
-    "appVersion": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+", "description": "The TaleArt release the run measured (gradle.properties taleartVersion)." },
-    "contractVersion": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$", "description": "contractVersion of deploy/contract/env-contract.json at the run." },
-    "profile": { "type": "string", "minLength": 1, "description": "The deployment profile measured; `local` for a run on a developer machine." },
-    "region": { "type": "string", "minLength": 1, "description": "The cloud region, or `local`." },
+    "schemaVersion": {
+      "enum": ["1.0.0", "1.1.0"]
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode", "beacons"],
+      "description": "Since 1.1.0. Where the run measured: its own API and database (local), or a running API that was given (target).",
+      "properties": {
+        "mode": {
+          "enum": ["local", "target"]
+        },
+        "baseUrl": {
+          "type": "string",
+          "pattern": "^https?://[^/@?#]+$",
+          "description": "The target's origin only, never a path, key or credentials."
+        },
+        "beacons": {
+          "type": "boolean",
+          "description": "Whether the run sent beacons, which write events into its API."
+        }
+      },
+      "if": {
+        "properties": {
+          "mode": {
+            "const": "target"
+          }
+        },
+        "required": ["mode"]
+      },
+      "then": {
+        "required": ["baseUrl"],
+        "properties": {
+          "baseUrl": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "runId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{5,79}$",
+      "description": "The benchmark run id that docs figures cite."
+    },
+    "startedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "finishedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "appVersion": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+",
+      "description": "The TaleArt release the run measured (gradle.properties taleartVersion)."
+    },
+    "contractVersion": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$",
+      "description": "contractVersion of deploy/contract/env-contract.json at the run."
+    },
+    "profile": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The deployment profile measured; `local` for a run on a developer machine."
+    },
+    "region": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The cloud region, or `local`."
+    },
     "instances": {
       "type": "object",
       "additionalProperties": false,
       "required": ["api", "database"],
       "properties": {
-        "api": { "$ref": "#/$defs/instance" },
-        "database": { "$ref": "#/$defs/instance" }
+        "api": {
+          "$ref": "#/$defs/instance"
+        },
+        "database": {
+          "$ref": "#/$defs/instance"
+        }
       }
     },
     "database": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["name", "postgresVersion"],
-      "properties": {
-        "name": { "type": "string", "pattern": "_bench$", "description": "The run's own database; its name ends in _bench." },
-        "postgresVersion": { "type": "string", "minLength": 1 }
-      }
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name", "postgresVersion"],
+          "properties": {
+            "name": {
+              "type": "string",
+              "pattern": "_bench$",
+              "description": "The run's own database; its name ends in _bench."
+            },
+            "postgresVersion": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "description": "The run's own database; its name ends in _bench."
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The run's own database; null (1.1.0) for a target, whose database is not the bench's to look at."
     },
     "scenario": {
       "type": "object",
       "additionalProperties": false,
       "required": ["id", "version", "zones", "readShare", "beaconShare", "connections", "stepSeconds", "tool"],
       "properties": {
-        "id": { "type": "string", "minLength": 1 },
-        "version": { "type": "integer", "minimum": 1 },
-        "zones": { "type": "integer", "minimum": 1, "description": "Zones the seed made, each with a key; reads and beacons rotate over them." },
-        "readShare": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
-        "beaconShare": { "type": "number", "minimum": 0, "maximum": 1 },
-        "connections": { "type": "integer", "minimum": 1 },
-        "stepSeconds": { "type": "number", "exclusiveMinimum": 0 },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "zones": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Zones the run used, each with a key (the demo seed's zones, or the site keys given to a target run); reads and beacons rotate over them."
+        },
+        "readShare": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1
+        },
+        "beaconShare": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "connections": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "stepSeconds": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
         "tool": {
           "type": "object",
           "additionalProperties": false,
           "required": ["name", "version"],
-          "properties": { "name": { "type": "string" }, "version": { "type": "string" } }
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "version": {
+              "type": "string"
+            }
+          }
         }
       }
     },
@@ -58,8 +173,15 @@
       "additionalProperties": false,
       "required": ["p95Ms", "floorRequestsPerSecond"],
       "properties": {
-        "p95Ms": { "const": 300, "description": "NFR-006: the 95th percentile of the response time stays at or under 300 ms." },
-        "floorRequestsPerSecond": { "type": "integer", "minimum": 1, "description": "NFR-006: every profile serves at least this many requests per second within the p95 target." }
+        "p95Ms": {
+          "const": 300,
+          "description": "NFR-006: the 95th percentile of the response time stays at or under 300 ms."
+        },
+        "floorRequestsPerSecond": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "NFR-006: every profile serves at least this many requests per second within the p95 target."
+        }
       }
     },
     "steps": {
@@ -70,16 +192,48 @@
         "additionalProperties": false,
         "required": ["targetRequestsPerSecond", "requestsPerSecond", "requests", "failures", "p50Ms", "p95Ms", "p99Ms", "passed"],
         "properties": {
-          "targetRequestsPerSecond": { "type": "number", "exclusiveMinimum": 0 },
-          "requestsPerSecond": { "type": "number", "minimum": 0, "description": "The rate the run achieved." },
-          "requests": { "type": "integer", "minimum": 0 },
-          "failures": { "type": "integer", "minimum": 0, "description": "Errors, timeouts and answers other than 2xx." },
-          "p50Ms": { "type": "number", "minimum": 0 },
-          "p95Ms": { "type": "number", "minimum": 0 },
-          "p99Ms": { "type": "number", "minimum": 0 },
-          "cpuIdlePercent": { "type": "number", "minimum": 0, "maximum": 100 },
-          "peakDatabaseConnections": { "type": "integer", "minimum": 0 },
-          "passed": { "type": "boolean" }
+          "targetRequestsPerSecond": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "requestsPerSecond": {
+            "type": "number",
+            "minimum": 0,
+            "description": "The rate the run achieved."
+          },
+          "requests": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "failures": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Errors, timeouts and answers other than 2xx."
+          },
+          "p50Ms": {
+            "type": "number",
+            "minimum": 0
+          },
+          "p95Ms": {
+            "type": "number",
+            "minimum": 0
+          },
+          "p99Ms": {
+            "type": "number",
+            "minimum": 0
+          },
+          "cpuIdlePercent": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "peakDatabaseConnections": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "passed": {
+            "type": "boolean"
+          }
         }
       }
     },
@@ -88,10 +242,23 @@
       "additionalProperties": false,
       "required": ["requestsPerSecondAtP95", "p95Ms", "meetsFloor", "stoppedBy"],
       "properties": {
-        "requestsPerSecondAtP95": { "type": "number", "minimum": 0, "description": "The highest achieved rate of a step whose p95 was at or under the target, that had no failures and that kept at least 90% of its asked rate; 0 when no step passed." },
-        "p95Ms": { "type": "number", "minimum": 0, "description": "That step's p95." },
-        "meetsFloor": { "type": "boolean" },
-        "stoppedBy": { "enum": ["p95", "failures", "ceiling"], "description": "Why the run stopped raising the rate: the p95 or a failure in a step, or the last step passed." }
+        "requestsPerSecondAtP95": {
+          "type": "number",
+          "minimum": 0,
+          "description": "The highest achieved rate of a step whose p95 was at or under the target, that had no failures and that kept at least 90% of its asked rate; 0 when no step passed."
+        },
+        "p95Ms": {
+          "type": "number",
+          "minimum": 0,
+          "description": "That step's p95."
+        },
+        "meetsFloor": {
+          "type": "boolean"
+        },
+        "stoppedBy": {
+          "enum": ["p95", "failures", "ceiling"],
+          "description": "Why the run stopped raising the rate: the p95 or a failure in a step, or the last step passed."
+        }
       }
     },
     "headroom": {
@@ -100,23 +267,56 @@
       "required": ["cpu", "database"],
       "properties": {
         "cpu": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["scope", "idlePercent"],
-          "properties": {
-            "scope": { "enum": ["host"], "description": "CPU of the machine that ran the API and the load tool." },
-            "idlePercent": { "type": "number", "minimum": 0, "maximum": 100 }
-          }
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["scope", "idlePercent"],
+              "properties": {
+                "scope": {
+                  "enum": ["host"],
+                  "description": "CPU of the machine that ran the API and the load tool."
+                },
+                "idlePercent": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Null (1.1.0) for a target: this machine's CPU is the load tool's, not the API's."
         },
         "database": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["maxConnections", "peakConnections", "headroomPercent"],
-          "properties": {
-            "maxConnections": { "type": "integer", "minimum": 1 },
-            "peakConnections": { "type": "integer", "minimum": 0 },
-            "headroomPercent": { "type": "number", "minimum": 0, "maximum": 100 }
-          }
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["maxConnections", "peakConnections", "headroomPercent"],
+              "properties": {
+                "maxConnections": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "peakConnections": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "headroomPercent": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Null (1.1.0) for a target."
         }
       }
     }
@@ -127,10 +327,51 @@
       "additionalProperties": false,
       "required": ["name", "vcpus", "memoryGiB"],
       "properties": {
-        "name": { "type": "string", "minLength": 1 },
-        "vcpus": { "type": ["integer", "null"], "minimum": 1 },
-        "memoryGiB": { "type": ["number", "null"], "exclusiveMinimum": 0 }
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "vcpus": {
+          "type": ["integer", "null"],
+          "minimum": 1
+        },
+        "memoryGiB": {
+          "type": ["number", "null"],
+          "exclusiveMinimum": 0
+        }
       }
     }
-  }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "schemaVersion": {
+            "const": "1.0.0"
+          }
+        },
+        "required": ["schemaVersion"]
+      },
+      "then": {
+        "required": ["database"],
+        "properties": {
+          "database": {
+            "type": "object"
+          },
+          "headroom": {
+            "properties": {
+              "cpu": {
+                "type": "object"
+              },
+              "database": {
+                "type": "object"
+              }
+            },
+            "type": "object"
+          },
+          "source": false
+        }
+      }
+    }
+  ]
 }

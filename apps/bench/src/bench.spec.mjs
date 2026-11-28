@@ -1,6 +1,10 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { isLocalHost, readTarget } from './target.mjs';
+import { runTarget } from './run.mjs';
 import { appVersion, benchDatabaseName, contractVersion, parseInstance, parseRates, readConfig, ROOT } from './config.mjs';
 import { BEACON_SHARE, buildRequests, CYCLE, READ_SHARE, ZONE_COUNT } from './scenario.mjs';
 import { validateBenchResult, validateProfileFacts } from './schemas.mjs';
@@ -175,7 +179,8 @@ describe('the files around the schemas', () => {
   it('keeps the schemas next to the contract and versions them', () => {
     for (const file of ['bench-result', 'profile-facts']) {
       const schema = JSON.parse(readFileSync(join(ROOT, `deploy/contract/schemas/${file}.schema.json`), 'utf8'));
-      expect(schema.properties.schemaVersion.const).toMatch(/^\d+\.\d+\.\d+$/);
+      const versions = schema.properties.schemaVersion.enum ?? [schema.properties.schemaVersion.const];
+      for (const version of versions) expect(version).toMatch(/^\d+\.\d+\.\d+$/);
       expect(schema.$id).toContain(`deploy/contract/schemas/${file}.schema.json`);
     }
   });
@@ -187,5 +192,168 @@ describe('early refusals', () => {
     expect(readConfig({ BENCH_RUN_ID: 'run-2026-1' }).runId).toBe('run-2026-1');
     expect(() => readConfig({ BENCH_CONNECTIONS: '1.5' })).toThrow(/whole/);
     expect(() => readConfig({ BENCH_CONNECTIONS: '0.4' })).toThrow(/whole/);
+  });
+});
+
+describe('the target guard', () => {
+  const keys = 'tak_one,tak_two';
+  const env = (extra) => ({ BENCH_TARGET_URL: 'http://localhost:3000', BENCH_TARGET_KEYS: keys, ...extra });
+
+  it('knows local hosts', () => {
+    for (const host of ['localhost', 'app.localhost', 'box.local', '127.0.0.1', '10.1.2.3', '172.16.0.1', '172.31.255.1', '192.168.1.5', '169.254.1.1', '[::1]', '[fc00::1]', '[fd12::1]', '[fe80::1]']) {
+      expect(isLocalHost(host), host).toBe(true);
+    }
+    for (const host of ['api.example.com', '8.8.8.8', '172.32.0.1', '172.15.0.1', '192.169.0.1', '11.0.0.1', '[2001:db8::1]', 'localhost.example.com', 'production.local.example.org']) {
+      expect(isLocalHost(host), host).toBe(false);
+    }
+  });
+
+  it('reads a local target with its keys, beacons on', () => {
+    expect(readTarget({})).toBeNull();
+    expect(readTarget(env())).toEqual({ baseUrl: 'http://localhost:3000', local: true, keys: ['tak_one', 'tak_two'], beacons: true });
+    expect(readTarget(env({ BENCH_BEACONS: 'off' })).beacons).toBe(false);
+    expect(() => readTarget(env({ BENCH_BEACONS: 'maybe' }))).toThrow(/BENCH_BEACONS/);
+  });
+
+  it('refuses a public host without BENCH_ALLOW_REMOTE=yes and names the flag', () => {
+    expect(() => readTarget(env({ BENCH_TARGET_URL: 'https://api.example.com' }))).toThrow(/BENCH_ALLOW_REMOTE=yes/);
+    expect(() => readTarget(env({ BENCH_TARGET_URL: 'https://app.production.example.com', BENCH_ALLOW_REMOTE: 'true' }))).toThrow(/BENCH_ALLOW_REMOTE=yes/);
+  });
+
+  it('needs profile, region and API instance for a confirmed remote target', () => {
+    const remote = env({ BENCH_TARGET_URL: 'https://api.example.com/', BENCH_ALLOW_REMOTE: 'yes' });
+    expect(() => readTarget(remote)).toThrow(/BENCH_PROFILE.*BENCH_REGION.*BENCH_API_INSTANCE/);
+    const full = { ...remote, BENCH_PROFILE: 'scale', BENCH_REGION: 'eu-central-1', BENCH_API_INSTANCE: 't4g.medium,2,4' };
+    expect(readTarget(full)).toMatchObject({ baseUrl: 'https://api.example.com', local: false, beacons: true });
+    expect(readConfig(full)).toMatchObject({ mode: 'target', databaseName: null, profile: 'scale' });
+  });
+
+  it('does not take the .env.example defaults for a deployed profile or a second mode', () => {
+    const remote = env({ BENCH_TARGET_URL: 'https://api.example.com/', BENCH_ALLOW_REMOTE: 'yes', BENCH_API_INSTANCE: 't4g.medium,2,4' });
+    expect(() => readTarget({ ...remote, BENCH_PROFILE: 'local', BENCH_REGION: 'local' })).toThrow(/BENCH_PROFILE.*BENCH_REGION/);
+    const copied = { BENCH_DATABASE_URL: 'postgres://taleart:taleart@localhost:5432/taleart_bench' };
+    expect(readTarget(env(copied))).toMatchObject({ local: true });
+    expect(() => readTarget(env({ BENCH_DATABASE_URL: `${URL_BASE}other_bench` }))).toThrow(/both set/);
+  });
+
+  it('refuses no keys, a bad key, both modes and a bad URL', () => {
+    expect(() => readTarget(env({ BENCH_TARGET_KEYS: '' }))).toThrow(/BENCH_TARGET_KEYS/);
+    expect(() => readTarget(env({ BENCH_TARGET_KEYS: 'tak_a,nope' }))).toThrow(/zone key/);
+    expect(() => readTarget(env({ BENCH_DATABASE_URL: `${URL_BASE}x_bench` }))).toThrow(/both set/);
+    expect(() => readConfig(env({ BENCH_DATABASE_URL: `${URL_BASE}x_bench` }))).toThrow(/both set/);
+    expect(() => readTarget(env({ BENCH_TARGET_URL: 'ftp://localhost' }))).toThrow(/http/);
+    expect(() => readTarget(env({ BENCH_TARGET_URL: 'nonsense' }))).toThrow(/not a URL/);
+  });
+
+  it('builds reads only without beacons, and as many zones as keys', () => {
+    const two = [{ key: 'tak_a' }, { key: 'tak_b' }];
+    const requests = buildRequests(two, 'v', new Date(), { beacons: false, zoneCount: 2 });
+    expect(requests).toHaveLength(CYCLE.reads);
+    expect(requests.every((r) => r.method === 'GET')).toBe(true);
+    expect(() => buildRequests(two, 'v')).toThrow(/zones/);
+  });
+});
+
+describe('the bench-result schema 1.1.0', () => {
+  const target = () => {
+    const value = result();
+    return {
+      ...value,
+      schemaVersion: '1.1.0',
+      source: { mode: 'target', baseUrl: 'https://api.example.com', beacons: false },
+      database: null,
+      headroom: { cpu: null, database: null },
+      scenario: { ...value.scenario, readShare: 1, beaconShare: 0 },
+      steps: [{ targetRequestsPerSecond: 50, requestsPerSecond: 50, requests: 500, failures: 0, p50Ms: 5, p95Ms: 20, p99Ms: 40, passed: true }],
+    };
+  };
+
+  it('accepts a target result with nulls and the origin only', () => {
+    expect(validateBenchResult(target())).toEqual({ ok: true, errors: [] });
+    expect(validateBenchResult({ ...result(), schemaVersion: '1.1.0', source: { mode: 'local', beacons: true } }).ok).toBe(true);
+  });
+
+  it('keeps 1.0.0 strict: no nulls, no source, database required', () => {
+    expect(validateBenchResult({ ...target(), schemaVersion: '1.0.0' }).ok).toBe(false);
+    expect(validateBenchResult({ ...result(), source: { mode: 'local', beacons: true } }).ok).toBe(false);
+    const nullHeadroom = result();
+    nullHeadroom.headroom.cpu = null;
+    expect(validateBenchResult(nullHeadroom).ok).toBe(false);
+    const noDatabase = result();
+    delete noDatabase.database;
+    expect(validateBenchResult(noDatabase).ok).toBe(false);
+  });
+
+  it('refuses a target source without an origin, or with a path or credentials', () => {
+    for (const baseUrl of [undefined, 'https://api.example.com/x', 'https://u:k@api.example.com', 'https://api.example.com?key=tak_x']) {
+      const value = target();
+      value.source = { mode: 'target', beacons: false, ...(baseUrl ? { baseUrl } : {}) };
+      expect(validateBenchResult(value).ok, String(baseUrl)).toBe(false);
+    }
+  });
+});
+
+describe('a run against a target', () => {
+  /** A tiny API: two keys, a zone read and a beacon; counts what it was asked. */
+  async function fakeApi() {
+    const seen = { gets: 0, posts: 0, other: [] };
+    const server = createServer((req, res) => {
+      if (req.method === 'GET' && req.url === '/delivery/v1/zone') {
+        seen.gets++;
+        if (!['Bearer tak_good1', 'Bearer tak_good2'].includes(req.headers.authorization)) return res.writeHead(401).end();
+        return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ taleGroups: [{ id: 'g1' }] }));
+      }
+      if (req.method === 'POST' && req.url === '/delivery/v1/events') {
+        seen.posts++;
+        return res.writeHead(202, { 'content-type': 'application/json' }).end(JSON.stringify({ accepted: 1 }));
+      }
+      seen.other.push(`${req.method} ${req.url}`);
+      res.writeHead(404).end();
+    });
+    await new Promise((done) => server.listen(0, '127.0.0.1', done));
+    return { seen, url: `http://127.0.0.1:${server.address().port}`, close: () => new Promise((done) => (server.closeAllConnections(), server.close(done))) };
+  }
+
+  const file = join(tmpdir(), `taleart-bench-spec-${process.pid}.json`);
+  const configFor = (api, extra = {}) => ({
+    ...readConfig({ BENCH_TARGET_URL: api.url, BENCH_TARGET_KEYS: 'tak_good1,tak_good2', BENCH_RATES: '20', BENCH_STEP_SECONDS: '1', BENCH_CONNECTIONS: '2', BENCH_RESULT_FILE: file, ...extra }),
+    resultFile: file,
+  });
+
+  it('writes a validated result with null headroom and sends beacons by default', async () => {
+    const api = await fakeApi();
+    try {
+      const written = await runTarget(configFor(api), () => undefined);
+      expect(written).toMatchObject({ schemaVersion: '1.1.0', source: { mode: 'target', baseUrl: api.url, beacons: true }, database: null, headroom: { cpu: null, database: null } });
+      expect(JSON.stringify(written)).not.toContain('tak_good');
+      expect(validateBenchResult(JSON.parse(readFileSync(file, 'utf8'))).ok).toBe(true);
+      expect(api.seen.posts).toBeGreaterThan(0);
+      expect(api.seen.other).toEqual([]);
+    } finally {
+      await api.close();
+      rmSync(file, { force: true });
+    }
+  });
+
+  it('sends no POST with BENCH_BEACONS=off', async () => {
+    const api = await fakeApi();
+    try {
+      const written = await runTarget(configFor(api, { BENCH_BEACONS: 'off' }), () => undefined);
+      expect(api.seen.posts).toBe(0);
+      expect(written.scenario).toMatchObject({ readShare: 1, beaconShare: 0 });
+    } finally {
+      await api.close();
+      rmSync(file, { force: true });
+    }
+  });
+
+  it('stops with the status of a refused key and writes nothing', async () => {
+    const api = await fakeApi();
+    try {
+      await expect(runTarget({ ...configFor(api), target: { ...configFor(api).target, keys: ['tak_good1', 'tak_bad'] } }, () => undefined)).rejects.toThrow(/401 for key 2 of 2/);
+      expect(existsSync(file)).toBe(false);
+    } finally {
+      await api.close();
+    }
   });
 });

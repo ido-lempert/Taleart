@@ -18,15 +18,17 @@ const VISITOR_HEADER = 'x-taleart-visitor';
 /**
  * The 20 requests one connection cycles through. `zones` is a list of `{ key, groupId }`: the zone key and a
  * tale group of that zone (a beacon names one). Reads rotate over the zones; the beacon uses the body form
- * (`key` and `visitor` fields) that a page unload sends.
+ * (`key` and `visitor` fields) that a page unload sends. `beacons: false` leaves the beacon out (reads only);
+ * `zoneCount` is the number of zones expected, 3 for the seeded demo and the number of keys against a target.
  */
-export function buildRequests(zones, visitor, now = new Date()) {
-  if (zones.length !== ZONE_COUNT) throw new Error(`The scenario has ${ZONE_COUNT} zones, the seed made ${zones.length}`);
+export function buildRequests(zones, visitor, now = new Date(), { beacons = true, zoneCount = ZONE_COUNT } = {}) {
+  if (zones.length !== zoneCount || zones.length === 0) throw new Error(`The scenario has ${zoneCount} zones, the seed made ${zones.length}`);
   const requests = [];
   for (let i = 0; i < CYCLE.reads; i++) {
     const zone = zones[i % zones.length];
     requests.push({ method: 'GET', path: '/delivery/v1/zone', headers: { authorization: `Bearer ${zone.key}`, [VISITOR_HEADER]: visitor } });
   }
+  if (!beacons) return requests;
   const beaconZone = zones[0];
   requests.push({
     method: 'POST',
