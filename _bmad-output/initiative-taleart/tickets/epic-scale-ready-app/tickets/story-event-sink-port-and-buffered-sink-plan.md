@@ -1,7 +1,7 @@
 ---
 title: 'Event sink port and buffered sink'
 type: 'feature'
-ticket: '14.10'
+ticket: '10'
 created: '2026-11-28'
 status: 'built'
 baseline_revision: 'c250a71af5ac702af3d77f24b0aa4bd4396a3c4b'
