@@ -124,7 +124,7 @@ A module never imports an adapter; it asks the port. The IaC repository depends 
 | Cache windows | Seconds, named `<THING>_CACHE_SECONDS` |
 | Logging | JSON to stdout, one line per event, always with `requestId` |
 | Docs figures | Region, date, source link, run id; generated, not typed |
-| Tests | Port contract suites run per adapter; the bench runs against a database ending in `_test` |
+| Tests | Port contract suites run per adapter; the bench runs against its own database ending in `_bench` |
 
 ## Stack
 

@@ -19,7 +19,7 @@ title = "Cost and facts"
 description = "Adds the Price List script, the Free Tier link and date, the instance type chosen from the AWS CLI, a bench run after apply, and profile-facts.json for the trial profile."
 verify = "The app repository's docs build accepts the trial's profile-facts.json; removing the region, date or link makes it fail; the public IPv4 charge is in the estimate."
 covers = ["R38", "R39"]
-after = [1, "14.12"]
+after = [1, "14.17"]
 hitl = false
 risk = "medium"
 

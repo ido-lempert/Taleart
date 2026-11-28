@@ -145,6 +145,17 @@ hitl = false
 risk = "medium"
 
 [[entry]]
+id = 17
+type = "story"
+title = "Bench against a deployed target"
+description = "Adds a target mode to the bench harness: run the same scenario against a given base URL and site keys (the IaC repository's deployed profile) instead of starting its own API and database."
+verify = "Run the bench with a target URL against a local docker compose install: it seeds nothing it was not given, writes a result that validates against the schema, and refuses a target whose database name or URL looks like production without an explicit flag."
+covers = ["R36"]
+after = [12]
+hitl = false
+risk = "medium"
+
+[[entry]]
 id = 13
 type = "story"
 title = "Docs generator and the scale guide"
