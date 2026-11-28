@@ -319,7 +319,10 @@ describe('the bench-result schema 1.1.0', () => {
   });
 });
 
-describe('a run against a target', () => {
+// Each run waits on the clock by design: the fixed 3 s warm-up plus one 1 s step (BENCH_STEP_SECONDS=1), so a run
+// takes about 4 s and the 5 s default timeout left a second of slack, which a loaded machine used up. The budget is
+// the known 4 s of waiting times a generous factor for slow starts and load, not a guess at the machine's speed.
+describe('a run against a target', { timeout: 30_000 }, () => {
   /** A tiny API: two keys, a zone read and a beacon; counts what it was asked. */
   async function fakeApi() {
     const seen = { gets: 0, posts: 0, other: [] };

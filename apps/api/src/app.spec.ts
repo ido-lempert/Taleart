@@ -71,25 +71,45 @@ import {
   type FrameTypeRegistry,
 } from '@taleart/server-zones';
 import { backfillStep, BufferedEventSink, eventsLayout, purgeAnalyticsEvents, visitorHash } from '@taleart/server-analytics';
-import type { Pool, PoolClient } from 'pg';
+import { Client, type Pool, type PoolClient } from 'pg';
 import { parse as parseConnectionString } from 'pg-connection-string';
 import { createApp, type AppAuth, type ProjectMediaOptions, type UserListOptions } from './app';
 import { createPool, databasePoolMax, migrate } from './db';
 import { applyRuntimeFlags } from './process-roles';
 import { limiterStoreFor } from './limiter-config';
 
-// Runs against a separate test database. It clears tables, so it must never
-// point at the development database.
-const testDatabaseUrl =
-  process.env['TEST_DATABASE_URL'] ?? 'postgres://taleart:taleart@localhost:5432/taleart_test';
+// Runs against a database of its own, made for this run next to TEST_DATABASE_URL's (same server, `_test` name kept) and
+// dropped at the end. The tests clear tables, so a second run on one database (another agent, a second terminal, a
+// parallel CI job) wipes the first run's users and sessions halfway through a test and fails it at random with 401, 404
+// or 500. The base URL must still name a `_test` database, so the guard against the development database stays.
+const baseDatabaseUrl = process.env['TEST_DATABASE_URL'] ?? 'postgres://taleart:taleart@localhost:5432/taleart_test';
 // Parsed as pg parses it, so `?db=` and socket forms are judged by the database they reach.
-const parsedTestDatabase = parseConnectionString(testDatabaseUrl);
+const parsedTestDatabase = parseConnectionString(baseDatabaseUrl);
 if (
   !parsedTestDatabase.database?.endsWith('_test') ||
   (parsedTestDatabase['db'] !== undefined && !String(parsedTestDatabase['db']).endsWith('_test'))
 ) {
   throw new Error('TEST_DATABASE_URL must point at a database whose name ends in _test');
 }
+const runDatabaseName = `${parsedTestDatabase.database.replace(/_test$/, '')}_app_${process.pid}_${randomBytes(3).toString('hex')}_test`;
+const testDatabaseUrl = (() => {
+  const url = new URL(baseDatabaseUrl);
+  url.pathname = `/${runDatabaseName}`;
+  return url.toString();
+})();
+async function withMaintenance(sql: string): Promise<void> {
+  const client = new Client({ connectionString: baseDatabaseUrl.replace(/\/[^/?]+(\?|$)/, '/postgres$1') });
+  await client.connect();
+  try {
+    await client.query(sql);
+  } finally {
+    await client.end();
+  }
+}
+await withMaintenance(`CREATE DATABASE "${runDatabaseName}"`);
+afterAll(async () => {
+  await withMaintenance(`DROP DATABASE IF EXISTS "${runDatabaseName}" WITH (FORCE)`);
+}, 60_000);
 
 // The shipped registry, read from the contract as the built API reads its copy.
 const frameTypesDir = join(__dirname, '../../../libs/contract/frame-types');
