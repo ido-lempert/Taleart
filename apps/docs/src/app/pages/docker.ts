@@ -206,7 +206,8 @@ import { ENV_CONTRACT_VERSION, ENV_TABLE_ROWS } from './env-table.generated';
     <pre tabindex="0" role="region" aria-label="Backup commands"><code class="language-sh">{{ backup }}</code></pre>
     <p>
       The <code>taleart_sdk-builds</code> volume holds earlier Web SDK builds so pages that pin one keep working; include it
-      in your volume backups if you rely on pinned builds. To restore, bring up an empty install and run the
+      in your volume backups if you rely on pinned builds (with <code>MEDIA_STORAGE=s3</code> the builds live in the bucket
+      under <code>sdk-builds/</code> and the volume is not used for them). To restore, bring up an empty install and run the
       <code>pg_restore</code> command.
     </p>
 

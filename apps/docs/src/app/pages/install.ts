@@ -164,8 +164,11 @@ import {
       build). The folder must persist across deploys (a volume, in a container) and be shared by every API process
       that serves the same URLs, on hosts with synchronised clocks; in production the API warns at start when it holds
       no build. <code>SDK_BUILDS_DIR=off</code> (or <code>false</code>, <code>none</code>, <code>no</code>,
-      <code>0</code>) keeps only the current build. Deploy a new SDK file atomically: write it elsewhere on the same
-      disk, then rename it into place.
+      <code>0</code>) keeps only the current build. With <code>MEDIA_STORAGE=s3</code> the builds are kept in the same
+      bucket as the media, under the key prefix <code>sdk-builds/</code> (inside <code>S3_PREFIX</code>), and
+      <code>SDK_BUILDS_DIR</code> is not used to store them: any instance serves any pinned build, also right after it
+      starts with an empty local disk. <code>SDK_BUILDS_KEPT</code> and <code>off</code> apply as before. Deploy a new
+      SDK file atomically: write it elsewhere on the same disk, then rename it into place.
     </p>
 
     <h2 id="test-page">The test page</h2>
