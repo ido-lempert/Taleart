@@ -5,6 +5,10 @@
 #   - The pinned S3-compatible store (Garage, by digest) from libs/server/storage/test-backend/start.sh: the storage
 #     contract suite and the API's S3 specs need S3_TEST_ENDPOINT, otherwise they skip. A guard step fails the job
 #     when any of them was skipped, so a green check always means the S3 suite ran.
+#   - `scale-suite:test` (apps/scale-suite, story 14.14) starts the built API as real processes, two instances on one
+#     database and the same Garage bucket, and makes its own taleart_scale_* databases on the PostgreSQL service. It
+#     is not named *-e2e, so the run-many below selects it. With CI=true a missing PostgreSQL or S3 store fails it
+#     (locally it skips with the reason), so a green check also means the two-instance suite ran.
 #   - `api:test` includes the env contract guard (deploy/contract against the code, Compose and the env examples),
 #     so it runs here without a step of its own.
 # One command reproduces this locally: see "Run the checks" in README.md.

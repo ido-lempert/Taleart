@@ -34,6 +34,8 @@ export TEST_DATABASE_URL=postgres://taleart:taleart@localhost:5432/taleart_test 
 npx nx run-many -t test,lint,build --exclude='*-e2e,android-sdk,ios-sdk,mobile-sdk,taller,taller-android,sdk-sample'
 ```
 
+`scale-suite` (`apps/scale-suite`, the two-instance end-to-end suite) is part of that run. It starts the built API (`dist/apps/api/main.js`) as real processes, two web instances and a migrate task on one throwaway `taleart_scale_*` database made on the `TEST_DATABASE_URL` server, with `LIMITER_STORE=postgres` and one S3-compatible bucket, and checks the scale claims together: a shared sign-in throttle, media and SDK builds identical from either instance, a stale-schema task not ready, SIGTERM with an open MCP stream, jobs run once, buffered events flushed on stop. It uses `S3_TEST_ENDPOINT` when set, else starts and removes its own Garage container (`taleart-scale-garage-<pid>`); without Docker it skips locally with the reason and fails when `CI=true`. Run it alone with `npx nx test scale-suite` (about 25 s).
+
 Without `S3_TEST_ENDPOINT` the S3 specs skip locally; CI has a guard step that fails the job if they did. CI also drops the Gradle plugin from `nx.json` (no Java needed); locally, the native SDK projects need Java or the same edit. `api:test` includes the environment contract guard. Remove the containers with `docker rm -f taleart-test-db taleart-s3-test`.
 
 ## Status

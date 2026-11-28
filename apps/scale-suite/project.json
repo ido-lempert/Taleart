@@ -1,0 +1,15 @@
+{
+  "name": "scale-suite",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "apps/scale-suite/src",
+  "projectType": "application",
+  "tags": ["type:app", "scope:scale-suite"],
+  "implicitDependencies": ["api"],
+  "// targets": "test: starts the built API (dist/apps/api/main.js) as real processes against its own taleart_scale_* databases on the TEST_DATABASE_URL server and one S3-compatible bucket (S3_TEST_ENDPOINT, else a Garage container it starts and removes). Never cached: it starts processes. Not named *-e2e, so the CI run-many selects it.",
+  "targets": {
+    "test": {
+      "cache": false,
+      "dependsOn": ["api:build"]
+    }
+  }
+}
