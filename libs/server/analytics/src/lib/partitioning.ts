@@ -194,7 +194,7 @@ export async function maintainEventPartitions(
     const lo = monthOf(new Date(String(stray?.['lo'])));
     const strayHi = monthOf(new Date(String(stray?.['hi'])));
     // a stray far in the future does not make a run of empty months: at most a year ahead
-    const cap = monthsAhead(now, 12).at(-1)!;
+    const cap = monthsAhead(now, 12).at(-1) ?? monthOf(now);
     const hi = strayHi.year * 12 + strayHi.month > cap.year * 12 + cap.month ? cap : strayHi;
     const from = lo.year * 12 + lo.month < keepFrom.year * 12 + keepFrom.month ? keepFrom : lo;
     created.push(...(await ensureMonthPartitions(db, monthsBetween(from, hi), { log })));

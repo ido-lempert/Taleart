@@ -67,6 +67,12 @@ COMMIT;`;
 
 const DAY = 24 * 60 * 60_000;
 const quiet = () => undefined;
+/** The id of the first row of a RETURNING id; a missing row fails the test with a message. */
+function firstId(rows: { id: string }[]): string {
+  const row = rows[0];
+  if (!row) throw new Error('the statement returned no row');
+  return row.id;
+}
 const SCALE_ROWS = Number(process.env['EVENTS_BACKFILL_ROWS'] ?? 0);
 
 describe('analytics_events partitioning (story 14.11)', () => {
@@ -84,7 +90,7 @@ describe('analytics_events partitioning (story 14.11)', () => {
     second = createPool(testDatabaseUrl, 4);
     ingest = createPool(testDatabaseUrl, 4);
     await migrate(pool);
-    projectId = (await pool.query<{ id: string }>("INSERT INTO projects (name) VALUES ('p') RETURNING id")).rows[0]!.id;
+    projectId = firstId((await pool.query<{ id: string }>("INSERT INTO projects (name) VALUES ('p') RETURNING id")).rows);
   }, 120_000);
 
   afterAll(async () => {
@@ -126,7 +132,7 @@ describe('analytics_events partitioning (story 14.11)', () => {
           [projectId, zoneId, groupId],
         );
         worst = Math.max(worst, Date.now() - started);
-        ids.push(rows[0]!.id);
+        ids.push(firstId(rows));
         await new Promise((r) => setTimeout(r, everyMs));
       }
     })();
@@ -196,7 +202,7 @@ describe('analytics_events partitioning (story 14.11)', () => {
     expect(oldRows).toBeGreaterThanOrEqual(30_000);
     // an id taken after the swap is above every id
     const { rows } = await pool.query<{ id: string }>("INSERT INTO analytics_events (project_id, zone_id, group_id, type, visitor_hash, at) VALUES ($1, $2, $3, 'open', repeat('c', 64), now()) RETURNING id", [projectId, zoneId, groupId]);
-    expect(Number(rows[0]!.id)).toBeGreaterThan(Math.max(...live.ids.map(Number)));
+    expect(Number(firstId(rows))).toBeGreaterThan(Math.max(...live.ids.map(Number)));
     // the columns are the plain table's, the three index names and the start-up migration stay put
     const columns = await pool.query<{ column_name: string }>("SELECT column_name FROM information_schema.columns WHERE table_name = 'analytics_events' ORDER BY column_name");
     expect(columns.rows.map((r) => r.column_name)).toEqual(['at', 'group_id', 'id', 'project_id', 'received_at', 'tale_id', 'type', 'visitor_hash', 'zone_id']);
@@ -393,7 +399,7 @@ describe('analytics_events partitioning (story 14.11)', () => {
 
     it('the retention job deletes by `at` on a plain table and drops whole months on a partitioned one', async () => {
       await reset(0);
-      const job = () => backgroundJobs(pool, {} as never, { migrate: 'auto', jobs: true, sweep: 'off', sweepIntervalHours: 24, eventPartitioning: 'off' }).find((j) => j.name === 'analytics-retention')!;
+      const job = () => backgroundJobs(pool, {} as never, { migrate: 'auto', jobs: true, sweep: 'off', sweepIntervalHours: 24, eventPartitioning: 'off' }).find((j) => j.name === 'analytics-retention') ?? (() => { throw new Error('the analytics-retention job is missing'); })();
       await pool.query(
         `INSERT INTO analytics_events (project_id, zone_id, group_id, type, visitor_hash, at) VALUES ($1, $2, $3, 'open', repeat('l', 64), now() - interval '500 days'), ($1, $2, $3, 'open', repeat('m', 64), now())`,
         [projectId, zoneId, groupId],
