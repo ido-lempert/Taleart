@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ido-lempert/Taleart/blob/main/deploy/contract/schemas/profile-facts.schema.json",
+  "title": "TaleArt profile facts",
+  "description": "The `profile-facts.json` the IaC repository publishes after it applies and benchmarks a profile (spine AD-27). The docs build reads it and refuses a price or capacity figure the file does not back with a region, a date, an Amazon reference link and, for capacity, a benchmark run id. The schema is versioned with schemaVersion. It uses the `date` and `date-time` formats: a validator registers them (Ajv without ajv-formats needs addFormat, see apps/bench/src/schemas.mjs).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "profile", "region", "dateVerified", "latestBenchmarkRunId", "prices", "capacity"],
+  "properties": {
+    "schemaVersion": { "const": "1.0.0" },
+    "profile": { "type": "string", "minLength": 1 },
+    "region": { "type": "string", "minLength": 1, "description": "The AWS region every figure below is for." },
+    "dateVerified": { "type": "string", "format": "date", "description": "When the figures were last checked against their reference pages." },
+    "latestBenchmarkRunId": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{5,79}$", "description": "The runId of the newest bench-result file for this profile." },
+    "prices": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["line", "unit", "usdPerUnit", "region", "dateVerified", "reference", "freeTier"],
+        "properties": {
+          "line": { "type": "string", "minLength": 1, "description": "The billed line, such as `RDS PostgreSQL db.t4g.micro`." },
+          "unit": { "type": "string", "minLength": 1, "description": "What one unit is, such as `hour` or `GB-month`." },
+          "usdPerUnit": { "type": "number", "minimum": 0, "description": "Generated from the AWS Price List API, never typed." },
+          "region": { "type": "string", "minLength": 1 },
+          "dateVerified": { "type": "string", "format": "date" },
+          "reference": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "url"],
+            "properties": {
+              "kind": { "enum": ["price-list-api", "pricing-page"] },
+              "url": { "$ref": "#/$defs/amazonUrl" }
+            }
+          },
+          "freeTier": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["url", "date"],
+            "description": "The Free Tier allowance is not in the Price List API: it links the AWS Free Tier page and the date it was read.",
+            "properties": {
+              "url": { "$ref": "#/$defs/amazonUrl" },
+              "date": { "type": "string", "format": "date" }
+            }
+          }
+        }
+      }
+    },
+    "capacity": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["requestsPerSecondAtP95", "region", "dateVerified", "benchmarkRunId"],
+        "properties": {
+          "requestsPerSecondAtP95": { "type": "number", "minimum": 0 },
+          "region": { "type": "string", "minLength": 1 },
+          "dateVerified": { "type": "string", "format": "date" },
+          "benchmarkRunId": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{5,79}$" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "amazonUrl": {
+      "type": "string",
+      "pattern": "^https://([a-z0-9-]+\\.)*(amazon\\.com|amazonaws\\.com)/",
+      "description": "A page on an Amazon or AWS domain: never an aggregator."
+    }
+  }
+}

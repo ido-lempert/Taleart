@@ -1,0 +1,17 @@
+{
+  "name": "bench",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "apps/bench/src",
+  "projectType": "application",
+  "tags": ["type:app", "scope:bench"],
+  "implicitDependencies": ["api"],
+  "// targets": "bench: needs a PostgreSQL server it may create and drop databases on (BENCH_DATABASE_URL, a name ending in _bench). It builds the API first and starts the built one. Never cached: it measures.",
+  "targets": {
+    "bench": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": ["api:build"],
+      "options": { "command": "node apps/bench/src/main.mjs" }
+    }
+  }
+}

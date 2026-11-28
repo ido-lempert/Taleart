@@ -361,6 +361,127 @@
       "description": "Integration tests only: a database whose name ends in _test (the tests clear its tables)."
     },
     {
+      "name": "BENCH_DATABASE_URL",
+      "type": "string",
+      "scope": [
+        "test"
+      ],
+      "secret": true,
+      "defaults": {
+        "code": "postgres://taleart:taleart@localhost:5432/taleart_bench"
+      },
+      "derived": false,
+      "description": "Bench only (apps/bench): the connection string of the bench's own database, whose name ends in _bench (never _test or production). The bench drops and makes it at every run."
+    },
+    {
+      "name": "BENCH_PROFILE",
+      "type": "string",
+      "scope": [
+        "test"
+      ],
+      "defaults": {
+        "code": "local"
+      },
+      "secret": false,
+      "derived": false,
+      "description": "Bench only: the deployment profile named in the result file."
+    },
+    {
+      "name": "BENCH_REGION",
+      "type": "string",
+      "scope": [
+        "test"
+      ],
+      "defaults": {
+        "code": "local"
+      },
+      "secret": false,
+      "derived": false,
+      "description": "Bench only: the cloud region named in the result file."
+    },
+    {
+      "name": "BENCH_RUN_ID",
+      "type": "string",
+      "scope": [
+        "test"
+      ],
+      "secret": false,
+      "derived": false,
+      "description": "Bench only: the run id of the result file (6 to 80 letters, digits, dots, underscores and hyphens); made from the time when left out."
+    },
+    {
+      "name": "BENCH_API_INSTANCE",
+      "type": "string",
+      "scope": [
+        "test"
+      ],
+      "secret": false,
+      "derived": false,
+      "description": "Bench only: the API's instance size in the result file as `name,vcpus,memoryGiB`, such as `t4g.medium,2,4`; this machine when left out."
+    },
+    {
+      "name": "BENCH_DB_INSTANCE",
+      "type": "string",
+      "scope": [
+        "test"
+      ],
+      "secret": false,
+      "derived": false,
+      "description": "Bench only: the database's instance size in the result file as `name,vcpus,memoryGiB` (vcpus and memory may be `-`)."
+    },
+    {
+      "name": "BENCH_RATES",
+      "type": "string",
+      "scope": [
+        "test"
+      ],
+      "defaults": {
+        "code": "25,50,100,200,400,800"
+      },
+      "secret": false,
+      "derived": false,
+      "description": "Bench only: the requests a second to try, rising and separated by commas; the run stops at the first rate that misses the p95 target or fails."
+    },
+    {
+      "name": "BENCH_STEP_SECONDS",
+      "type": "string",
+      "scope": [
+        "test"
+      ],
+      "defaults": {
+        "code": "10"
+      },
+      "secret": false,
+      "derived": false,
+      "description": "Bench only: how long each rate runs, in seconds (a number above 0)."
+    },
+    {
+      "name": "BENCH_CONNECTIONS",
+      "type": "string",
+      "scope": [
+        "test"
+      ],
+      "defaults": {
+        "code": "32"
+      },
+      "secret": false,
+      "derived": false,
+      "description": "Bench only: the load tool's concurrent connections (a whole number above 0)."
+    },
+    {
+      "name": "BENCH_RESULT_FILE",
+      "type": "string",
+      "scope": [
+        "test"
+      ],
+      "defaults": {
+        "code": "dist/bench/result.json"
+      },
+      "secret": false,
+      "derived": false,
+      "description": "Bench only: where the result file is written, relative to the repository root."
+    },
+    {
       "name": "TALEART_URL",
       "type": "string",
       "scope": [

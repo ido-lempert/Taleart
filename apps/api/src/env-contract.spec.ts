@@ -112,6 +112,7 @@ describe('the code reads exactly the contract', () => {
     ...sourceFiles(join(ROOT, 'libs/server')),
     ...sourceFiles(join(ROOT, 'apps/dashboard/src')),
     ...sourceFiles(join(ROOT, 'apps/api/scripts')),
+    ...sourceFiles(join(ROOT, 'apps/bench/src')),
   ];
   const NAME = '([A-Za-z_][A-Za-z0-9_]*)';
   const patterns = [
@@ -152,6 +153,11 @@ describe('the code reads exactly the contract', () => {
   it('has no api or dashboard entry the source no longer reads', () => {
     const stale = contract.variables.filter((v) => v.scope.some((s) => s === 'api' || s === 'dashboard') && !found.has(v.name)).map((v) => v.name);
     expect(stale, `Remove or rescope these in deploy/contract/env-contract.json: ${stale.join(', ')}`).toEqual([]);
+  });
+
+  it('has no BENCH_ entry the bench no longer reads', () => {
+    const stale = contract.variables.filter((v) => v.name.startsWith('BENCH_') && !found.has(v.name)).map((v) => v.name);
+    expect(stale, `Remove these from deploy/contract/env-contract.json: ${stale.join(', ')}`).toEqual([]);
   });
 });
 
