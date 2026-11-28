@@ -1,0 +1,88 @@
+# Runs the tests, the linters and the builds on every push and pull request (spine AD-18: every port's contract
+# suite runs in CI against a real backing service).
+#   - PostgreSQL 16 as a service: the integration specs read TEST_DATABASE_URL (default
+#     postgres://taleart:taleart@localhost:5432/taleart_test) and clear the tables of a database whose name ends in _test.
+#   - The pinned S3-compatible store (Garage, by digest) from libs/server/storage/test-backend/start.sh: the storage
+#     contract suite and the API's S3 specs need S3_TEST_ENDPOINT, otherwise they skip. A guard step fails the job
+#     when any of them was skipped, so a green check always means the S3 suite ran.
+#   - `api:test` includes the env contract guard (deploy/contract against the code, Compose and the env examples),
+#     so it runs here without a step of its own.
+# One command reproduces this locally: see "Run the checks" in README.md.
+name: CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+
+permissions:
+  contents: read
+
+# A newer push to the same branch or pull request replaces the run in progress (never on main: every main commit gets its result).
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  check:
+    name: test, lint, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      NX_DAEMON: 'false'
+      NX_NO_CLOUD: 'true'
+      TEST_DATABASE_URL: postgres://taleart:taleart@localhost:5432/taleart_test
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: taleart
+          POSTGRES_PASSWORD: taleart
+          POSTGRES_DB: taleart_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U taleart -d taleart_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.3
+          cache: npm
+      - run: npm ci
+      # The Android and iOS SDKs need Java and the Apple toolchain and are not part of this job: drop the Gradle plugin
+      # from the Nx config inside this workspace, as the Dockerfile does (the repository's nx.json is not changed).
+      - name: Drop the Gradle plugin from the Nx config
+        run: node -e "const f='nx.json',c=JSON.parse(require('fs').readFileSync(f,'utf8'));c.plugins=c.plugins.filter(p=>!String(p.plugin||p).includes('gradle'));require('fs').writeFileSync(f,JSON.stringify(c,null,2))"
+      - name: Start the S3-compatible test backend
+        shell: bash
+        run: libs/server/storage/test-backend/start.sh | sed 's/^export //' >> "$GITHUB_ENV"
+      - name: Guard, the S3 specs run and none is skipped
+        shell: bash
+        run: |
+          check() { # <project root> <spec path inside it>
+            rm -f "$RUNNER_TEMP/s3-report.json"
+            npx vitest run --root "$1" --reporter=json --outputFile="$RUNNER_TEMP/s3-report.json" "$2" || true
+            REPORT="$RUNNER_TEMP/s3-report.json" SPEC="$1/$2" node -e "
+              const r = JSON.parse(require('fs').readFileSync(process.env.REPORT, 'utf8'));
+              const files = r.testResults.filter((f) => f.name.endsWith(process.env.SPEC.split('/').slice(-3).join('/')));
+              if (files.length !== 1) { console.error(process.env.SPEC + ' is not in the report.'); process.exit(1); }
+              const tests = files.flatMap((f) => f.assertionResults);
+              const by = (...s) => tests.filter((t) => s.includes(t.status)).length;
+              console.log(process.env.SPEC + ': passed=' + by('passed') + ' failed=' + by('failed') + ' skipped=' + by('skipped', 'pending', 'todo'));
+              if (by('passed') === 0 || by('failed') > 0 || by('skipped', 'pending', 'todo') > 0) {
+                console.error(process.env.SPEC + ' did not fully run: S3_TEST_ENDPOINT unset, backend down, or a failing test.');
+                process.exit(1);
+              }
+            "
+          }
+          check libs/server/storage src/lib/s3-storage.spec.ts
+          check apps/api src/http/sdk-builds.s3.spec.ts
+          check apps/api src/http/public-media-s3.spec.ts
+      # test: every spec (API integration specs on the PostgreSQL service, contract suites, the env contract guard).
+      # lint and build: every project that has the target; the Android and iOS SDKs and the e2e projects stay out.
+      - name: Test, lint and build
+        run: npx nx run-many -t test,lint,build --exclude='*-e2e,android-sdk,ios-sdk,mobile-sdk,taller,taller-android,sdk-sample' --parallel=1
