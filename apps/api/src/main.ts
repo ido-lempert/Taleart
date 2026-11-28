@@ -4,7 +4,7 @@ import { assertEmojiCheckSupported, DELIVERY_API_BASE, PUBLIC_MEDIA_BASE, SDK_BU
 import { isShippedPlaceholderSecretKey, parseSecretKey, SECRET_KEY_ENV, SimpleWebAuthnVerifier } from '@taleart/server-access';
 import { purgeAnalyticsEvents } from '@taleart/server-analytics';
 import { ANALYTICS_RETENTION_DAYS } from '@taleart/contract';
-import { LocalDiskStorage } from '@taleart/server-storage';
+import { LocalDiskStorage, mediaStorageFromEnv } from '@taleart/server-storage';
 import {
   continueTaleMediaMigration,
   DEFAULT_PROJECT_MEDIA_LIMITS,
@@ -69,10 +69,10 @@ async function start(): Promise<void> {
   // start, so a new registry entry and schema need only a restart (AD-5).
   const frameTypes = loadFrameTypeRegistry(join(__dirname, 'frame-types'));
 
-  // Media files live under MEDIA_DIR (default .data/media, from the folder the
-  // API starts in: the repo root under nx serve). The database holds only keys (AD-11).
-  const storage = new LocalDiskStorage(resolve(process.env['MEDIA_DIR'] || '.data/media'));
-  log('info', `Storing media in ${storage.root}`);
+  // Media files live under MEDIA_DIR (default .data/media, from the folder the API starts in: the repo
+  // root under nx serve), or in an S3 bucket with MEDIA_STORAGE=s3 (AD-22). The database holds only keys (AD-11).
+  const { storage, description: mediaStorageNote } = await mediaStorageFromEnv(process.env);
+  log('info', mediaStorageNote);
 
   // Passkeys are bound to RP_ID and RP_ORIGIN, the dashboard's domain and origin (AD-9).
   const rp = relyingPartyFromEnv();

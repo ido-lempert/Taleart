@@ -10,3 +10,4 @@ export {
   InvalidStorageRangeError,
 } from './lib/media-storage';
 export { LocalDiskStorage } from './lib/local-disk-storage';
+export { mediaStorageFromEnv } from './lib/media-storage-config';

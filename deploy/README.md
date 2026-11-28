@@ -113,6 +113,7 @@ Browsers register passkeys only on `https://` addresses and on `http://localhost
 | `DELIVERY_RATE_LIMIT_BURST`, `DELIVERY_RATE_LIMIT_PER_SECOND` | no | built-in | Delivery API limit per visitor; burst `0` turns it off. |
 | `DATABASE_POOL_MAX` | no | `20` | Database connections the API holds. |
 | `SDK_BUILDS_KEPT` | no | `5` | Web SDK builds kept at their pinned URLs. |
+| `MEDIA_STORAGE` | no | `disk` | `disk` keeps media in the `media` volume. `s3` keeps it in an S3 bucket: set `S3_BUCKET` and `S3_REGION`, optionally `S3_ENDPOINT` (an S3-compatible store; path-style addressing) and `S3_PREFIX` (a folder in the bucket). The bucket must stay private: the API decides what is public and streams the file. AWS credentials come from the standard AWS chain (`AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` set on the `api` service, or an instance, task or pod role); TaleArt has no variable for them. |
 
 The API also reads `PROJECT_MEDIA_MAX_FILES`, `PROJECT_MEDIA_MAX_BYTES`, `RP_ID`, `RP_ORIGIN` and
 `PUBLIC_API_URL` (the last three are derived from `TALEART_URL`; set them in `docker-compose.yml` under `api`
