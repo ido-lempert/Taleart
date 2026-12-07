@@ -1,5 +1,5 @@
 {
-  "contractVersion": "1.5.0",
+  "contractVersion": "1.5.1",
   "description": "Every environment variable the TaleArt API, dashboard server and Compose files use (spine AD-19). Scopes: api, dashboard, entrypoint, compose, test, client. A variable with composePass false is set inside the container (image ENV or entrypoint), never passed from the host shell by Compose.",
   "prefixes": [
     "TALEART_",
@@ -59,7 +59,7 @@
       "secret": false,
       "derived": false,
       "composePass": true,
-      "description": "A custom root certificate for the database's TLS: the path of a PEM file in the container, or the PEM text itself (starting -----BEGIN).\nTLS itself is set in DATABASE_URL with sslmode (require, verify-full, no-verify); with a CA the server is verified against it, except with sslmode=no-verify.\nAn unreadable file or a value that is neither stops the API at start. Unset: the connection is built as before."
+      "description": "A custom root certificate for the database's TLS: the path of a PEM file in the container, or the PEM text itself (starting -----BEGIN).\nWith a CA the connection uses TLS and checks the server's certificate and host name against it, whether DATABASE_URL has no sslmode or require, prefer, verify-ca or verify-full.\nsslmode=no-verify still checks nothing. sslmode=disable stays unencrypted: the CA is not used, and the API logs a warning.\nAn unreadable file or a value that is neither stops the API at start. Unset: TLS is what sslmode in DATABASE_URL says."
     },
     {
       "name": "PORT",

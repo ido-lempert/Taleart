@@ -5,8 +5,8 @@ import { copyZonePlacements, migrateTales } from '@taleart/server-tales';
 import { migrateTargeting } from '@taleart/server-targeting';
 import { foldStagesIntoZones, migrateZones } from '@taleart/server-zones';
 import type { DbConnection } from '@taleart/server-access';
-import { existsSync, readFileSync } from 'node:fs';
-import { Pool, type PoolConfig } from 'pg';
+import { Pool } from 'pg';
+import { DATABASE_SSL_CA_ENV, databaseConnectionConfig, databaseSslCa } from './database-tls';
 import { logLine } from './http/request-context';
 
 export const defaultDatabaseUrl =
@@ -28,51 +28,16 @@ export function databasePoolMax(env: NodeJS.ProcessEnv = process.env): number {
  */
 export const DATABASE_CONNECTIONS_FOR_REQUESTS = 6;
 
-/** The custom root certificate for the database's TLS: a file path or a PEM string (spine AD-25). */
-export const DATABASE_SSL_CA_ENV = 'DATABASE_SSL_CA';
-
-/**
- * Reads DATABASE_SSL_CA: the path of a PEM file when that file exists, else a PEM string (it begins
- * `-----BEGIN`). Returns the PEM text, or undefined when the variable is unset or empty. An unreadable path or a
- * value that is neither throws a message naming the variable, so the API does not start.
- */
-export function databaseSslCa(env: NodeJS.ProcessEnv = process.env): string | undefined {
-  const value = (env[DATABASE_SSL_CA_ENV] ?? '').trim();
-  if (value === '') return undefined;
-  if (existsSync(value)) {
-    try {
-      const pem = readFileSync(value, 'utf8');
-      if (!pem.includes('-----BEGIN')) throw new Error('it holds no PEM certificate');
-      return pem;
-    } catch (err) {
-      throw new Error(`${DATABASE_SSL_CA_ENV} names a file that cannot be used: ${err instanceof Error ? err.message : String(err)}`);
-    }
-  }
-  if (value.startsWith('-----BEGIN')) return value;
-  throw new Error(`${DATABASE_SSL_CA_ENV} must be the path of a PEM file or a PEM certificate (starting -----BEGIN), not a missing file`);
-}
-
-/**
- * The pool's `ssl` option for a connection string and a CA, or undefined to leave TLS to the string alone.
- * The verify behaviour stays what `sslmode` implies: `disable` stays plain (the CA is not used), `no-verify`
- * still does not verify, and any other mode verifies the server against the CA.
- */
-export function sslWithCa(connectionString: string, ca: string | undefined): PoolConfig['ssl'] {
-  if (ca === undefined) return undefined;
-  const mode = /[?&]sslmode=([^&#]*)/i.exec(connectionString)?.[1]?.toLowerCase();
-  if (mode === 'disable') return undefined;
-  return mode === 'no-verify' ? { ca, rejectUnauthorized: false } : { ca };
-}
-
 export function createPool(connectionString?: string, max = databasePoolMax()): Pool {
   const url = connectionString || process.env['DATABASE_URL'] || defaultDatabaseUrl;
-  // Unset DATABASE_SSL_CA leaves the options exactly as they were before it existed.
-  const ssl = sslWithCa(url, databaseSslCa());
-  const pool = new Pool({
-    connectionString: url,
-    max,
-    ...(ssl !== undefined ? { ssl } : {}),
-  });
+  // Unset DATABASE_SSL_CA leaves the options exactly as they were before it existed (database-tls.ts).
+  const ca = databaseSslCa();
+  const config = databaseConnectionConfig(url, ca);
+  // Only a connection string that turns TLS off keeps `connectionString` when a CA is set.
+  if (ca !== undefined && config.connectionString !== undefined) {
+    logLine('warn', `${DATABASE_SSL_CA_ENV} is not used: DATABASE_URL turns TLS off`);
+  }
+  const pool = new Pool({ ...config, max });
   // An idle client whose connection the database ends (a restart, a terminated backend) makes the
   // pool emit `error`; without a listener Node would exit. The pool drops that client by itself.
   pool.on('error', (err) => {

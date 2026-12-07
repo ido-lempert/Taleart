@@ -304,7 +304,10 @@ import { ENV_CONTRACT_VERSION, ENV_TABLE_ROWS } from './env-table.generated';
       TLS to the database is set in <code>DATABASE_URL</code> with <code>sslmode</code> (<code>require</code>, <code>verify-full</code>,
       <code>no-verify</code>). For a database whose certificate is signed by a root your system does not know, such as an RDS or corporate
       CA, set <code>DATABASE_SSL_CA</code> to the path of the PEM file inside the api container (mount it as a volume) or to the PEM text itself. The
-      server is then verified against that root, except with <code>sslmode=no-verify</code>. A path that cannot be read, or a value that is neither
+      connection then uses TLS and checks the server's certificate and host name against that root, whether the URL has no <code>sslmode</code> or
+      <code>require</code>, <code>prefer</code>, <code>verify-ca</code> or <code>verify-full</code>. Two settings in the URL are taken at their word:
+      <code>no-verify</code> checks nothing, and <code>disable</code> stays unencrypted, so the root is not used and the API logs a warning.
+      The root replaces an <code>sslrootcert</code> in the URL. A path that cannot be read, or a value that is neither
       a file nor starts with <code>-----BEGIN</code>, stops the API at start with a message naming the variable. The bundled <code>db</code> service needs none of this.
     </p>
     <p>

@@ -13,10 +13,12 @@
 // nothing writes `taleMedia` again), run this with --apply, then deploy the previous release.
 //
 //   node apps/api/scripts/tale-media-rollback.mjs [--apply] [--yes-production]
-// DATABASE_URL names the database. Without --apply it only reads and reports what it would change. A database
+// DATABASE_URL names the database, with DATABASE_SSL_CA as the API takes it. Without --apply it only reads and reports what it would change. A database
 // whose name does not end in _test also needs --yes-production. Plain Node and `pg`; nothing installed.
 import pg from 'pg';
 import { parse as parseConnectionString } from 'pg-connection-string';
+// The API's own rule for DATABASE_SSL_CA (Node strips the types).
+import { databaseConnectionConfig, databaseSslCa } from '../src/database-tls.ts';
 
 const args = new Set(process.argv.slice(2));
 const apply = args.has('--apply');
@@ -55,7 +57,7 @@ function keysOf(doc) {
   return keys;
 }
 
-const pool = new pg.Pool({ connectionString: url, max: 2 });
+const pool = new pg.Pool({ ...databaseConnectionConfig(url, databaseSslCa()), max: 2 });
 // A session the database ends (a restart, a terminated backend) makes pg emit `error`: on the pool
 // for an idle client, on the client while it is checked out. Without listeners Node would exit
 // mid-batch; with them the batch fails, rolls back and the script stops with the error.
