@@ -330,7 +330,10 @@ describe('analytics_events partitioning (story 14.11)', () => {
   it('retention drops whole partitions past the cutoff, keeps the boundary month, retries a busy detach', async () => {
     await reset(20);
     await runToSwap({ watermarkMs: 0 });
-    const now = new Date();
+    // The 20th of this month, not today: the row 405 days old must share the cutoff's month for the
+    // "boundary month is kept" assertion, and with today's date that held only on some days of the month.
+    const today = new Date();
+    const now = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 20, 12));
     const stamps = [520, 460, 405, 30].map((d) => new Date(now.getTime() - d * DAY));
     await ensureMonthPartitions(pool, stamps.map(monthOf), { log: quiet });
     for (const at of stamps) {
