@@ -72,4 +72,5 @@ Shows it was met: a documented dump-and-restore plus re-apply keeps every tale, 
 - Open question: the repository's name; the owner's pick is `taleart-aws-blueprint` under their GitHub account.
 - Open question: which instance type the trial uses and whether it meets the 2 vCPU, 4 GB floor; measured by story 2, never assumed.
 - Open question: whether the free plan covers ALB, Fargate, CloudFront and RDS; confirmed against the AWS Free Tier page in story 3.
+- Decision (2026-12-07, owner): "Don't measure it, make an assumption based on AWS docs. I don't have a trial now; we will test it later or if someone has an issue." The docs publish estimated AWS prices and assumed capacity, labelled as estimates (spine AD-27 as amended), instead of "Not measured yet". Epic 15's verification in a real account (story 15.1's apply, story 15.2's bench run and measured facts) is postponed by the owner; nothing is marked verified or measured. The open questions above about the instance type and capacity are answered only by assumption until then.
 - Waits on epic 14 because: the blueprint consumes its contract, S3 adapter and bench.
