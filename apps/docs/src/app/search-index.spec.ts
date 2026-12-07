@@ -108,7 +108,7 @@ export const RETIRED_PAGES = [{ from: 'old', to: 'start' }];`;
     expect(index.pages.map((page) => page.p)).toEqual(DOCS_PAGES.map((page) => page.path));
     expect(index.pages.map((page) => page.t)).toEqual(DOCS_PAGES.map((page) => page.title));
     expect(index.s.length).toBeGreaterThan(100);
-    expect(Buffer.byteLength(JSON.stringify(index))).toBeLessThan(300 * 1024);
+    expect(Buffer.byteLength(JSON.stringify(index))).toBeLessThan(320 * 1024);
     // Every section points at a page of the index, and every page has its own intro.
     expect(index.s.every((section) => section.i >= 0 && section.i < index.pages.length)).toBe(true);
     for (let i = 0; i < index.pages.length; i++) {

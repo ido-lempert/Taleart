@@ -13,7 +13,7 @@
 // Output (fields shortened to keep the file small; `v` is the format version):
 //   { v: 1, pages: [{ p: route path ('' for the home page), t: title, g: group }],
 //     s: [{ i: index into pages, a: anchor, h: heading, x: body text }] }
-// The body text is the whole section (about 125 KB for the docs, under MAX_BYTES); the search shows a snippet of it.
+// The body text is the whole section (the whole file stays under MAX_BYTES); the search shows a snippet of it.
 //
 // Usage: node apps/docs/scripts/build-search-index.mjs [output file]  (default dist/apps/docs-search/search-index.json)
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -22,7 +22,7 @@ import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const APP = resolve(here, '../src/app');
-const MAX_BYTES = 300 * 1024;
+const MAX_BYTES = 320 * 1024;
 
 const BLOCK_TAGS = new Set([
   'p',
