@@ -4,7 +4,8 @@ import { RouterLink } from '@angular/router';
 /**
  * Scale guide: when one install is enough, the two deployment profiles, the switches that let a second API
  * instance run, and what is still planned. It states no price and no capacity figure: those live on the
- * profile comparison page and come only from validated facts files (apps/docs/scripts/docs-data.mjs).
+ * profile comparison page and come only from validated facts files (apps/docs/scripts/docs-data.mjs), where
+ * today every one of them is an estimate.
  */
 @Component({
   selector: 'docs-scale-guide',
@@ -39,7 +40,8 @@ import { RouterLink } from '@angular/router';
     <p>
       The infrastructure code will live in a separate repository, which is <strong>not published yet</strong>. It is designed to offer two profiles from one environment contract. Both run
       the same image tag and set only variables the contract names. The <a routerLink="/profile-comparison">profile comparison</a>
-      shows the measured numbers; it says "Not measured yet" until a profile publishes them.
+      shows an estimated monthly price and an assumed capacity for each, next to your own host. They are estimates from AWS
+      price lists and TaleArt's design target, not measured on a deployment.
     </p>
     <div class="table-wrap" tabindex="0" role="region" aria-label="The two profiles">
       <table>
@@ -174,7 +176,7 @@ import { RouterLink } from '@angular/router';
       and their end date. Check the current terms on the
       <a href="https://aws.amazon.com/free/faqs/" rel="noopener">AWS Free Tier FAQ</a> on the day you apply. Treat the
       <code>scale</code> profile as needing a paid plan unless that page says it is covered. Every price on the comparison
-      page carries the date it was verified and a link to its Amazon page.
+      page is an estimate with the date it was read and a link to its Amazon price list, and subtracts no Free Tier allowance.
     </p>
   `,
 })

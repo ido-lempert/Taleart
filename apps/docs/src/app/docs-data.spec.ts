@@ -5,6 +5,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import {
+  assumedViewers,
   buildDocsData,
   CONTRACT_JSON,
   ENV_TABLE_FILE,
@@ -206,6 +207,111 @@ describe('the facts gate', () => {
     expect(load().errors.join('\n')).toContain('run-2026-11-28-z');
   });
 
+  // Spine AD-27: a figure is measured (a benchmark run) or an estimate (region, date, Amazon link, assumptions).
+  const estimate = () => ({
+    schemaVersion: '1.1.0',
+    profile: 'scale',
+    region: 'us-east-1',
+    dateVerified: '2026-12-07',
+    assumptions: ['One assumed thing.'],
+    prices: [
+      {
+        kind: 'estimate',
+        line: 'A billed line',
+        unit: 'hour',
+        usdPerUnit: 0.5,
+        monthlyQuantity: 730,
+        region: 'us-east-1',
+        dateVerified: '2026-12-07',
+        reference: { kind: 'price-list-api', url: 'https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/index.json', publicationDate: '2026-12-01' },
+        freeTier: { url: 'https://aws.amazon.com/free/faqs/', date: '2026-12-07' },
+      },
+    ],
+    capacity: [
+      {
+        kind: 'estimate',
+        requestsPerSecondAtP95: 50,
+        region: 'us-east-1',
+        dateVerified: '2026-12-07',
+        basis: 'A design target.',
+        viewers: { requestsPerPageView: 5, pageViewsPerViewerPerMonth: 20, peakToAverageFactor: 10, monthlyActiveViewers: 131400 },
+      },
+    ],
+  });
+  type Loose = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+  const rejected = (change: (f: Loose) => void) => {
+    const f: Loose = estimate();
+    change(f);
+    put('facts', 'scale.json', f);
+    const { profiles, errors } = load();
+    expect(profiles).toEqual([]);
+    return errors.join('\n');
+  };
+
+  it('passes an estimate with assumptions and no benchmark run at all', () => {
+    rmSync(join(dir, 'bench'), { recursive: true });
+    put('facts', 'scale.json', estimate());
+    const { profiles, errors } = load();
+    expect(errors).toEqual([]);
+    expect(profiles.map((p) => p.profile)).toEqual(['scale']);
+  });
+
+  it('rejects an estimate without assumptions', () => {
+    expect(rejected((f) => delete f['assumptions'])).toContain('assumptions');
+    expect(rejected((f) => (f['assumptions'] = []))).toContain('/assumptions');
+    expect(rejected((f) => (f['assumptions'] = ['']))).toContain('/assumptions/0');
+    // Either kind of estimate figure alone needs them.
+    expect(rejected((f) => (delete f['assumptions'], (f['prices'] = [])))).toContain('assumptions');
+    expect(rejected((f) => (delete f['assumptions'], (f['capacity'] = [])))).toContain('assumptions');
+  });
+
+  it('rejects an estimate without region, date, Amazon link, publication date or quantity', () => {
+    for (const field of ['region', 'dateVerified']) {
+      expect(rejected((f) => delete f[field]), field).toContain(field);
+      expect(rejected((f) => delete f['capacity'][0][field]), field).toContain(field);
+    }
+    for (const field of ['region', 'dateVerified', 'reference', 'monthlyQuantity']) {
+      expect(rejected((f) => delete f['prices'][0][field]), field).toContain(field);
+    }
+    expect(rejected((f) => delete f['prices'][0].reference.url)).toContain('url');
+    expect(rejected((f) => delete f['prices'][0].reference.publicationDate)).toContain('publicationDate');
+    expect(rejected((f) => (f['prices'][0].reference.url = 'https://example.com/prices'))).toContain('/prices/0/reference/url');
+    for (const field of ['basis', 'viewers']) expect(rejected((f) => delete f['capacity'][0][field]), field).toContain(field);
+  });
+
+  it('rejects an estimate that names a benchmark run', () => {
+    expect(rejected((f) => (f['latestBenchmarkRunId'] = 'run-2026-11-28-a'))).toContain('latestBenchmarkRunId');
+    expect(rejected((f) => (f['capacity'][0].benchmarkRunId = 'run-2026-11-28-a'))).toContain('benchmarkRunId');
+  });
+
+  it('rejects a measured capacity without a benchmark run id, whether it says measured or says nothing', () => {
+    for (const kind of ['measured', undefined]) {
+      const text = rejected((f) => {
+        const entry = f['capacity'][0];
+        delete entry.basis;
+        delete entry.viewers;
+        entry.kind = kind;
+        f['latestBenchmarkRunId'] = 'run-2026-11-28-a';
+      });
+      expect(text, String(kind)).toContain("/capacity/0 must have required property 'benchmarkRunId'");
+    }
+    // A measured price in an estimate file still needs the file's run id.
+    expect(rejected((f) => delete f['prices'][0].kind)).toContain('latestBenchmarkRunId');
+  });
+
+  it('rejects a viewer figure its inputs do not give', () => {
+    expect(rejected((f) => (f['capacity'][0].viewers.monthlyActiveViewers = 500000))).toContain('inputs give 131400');
+    expect(assumedViewers(50, { requestsPerPageView: 5, pageViewsPerViewerPerMonth: 20, peakToAverageFactor: 10 })).toBe(131400);
+  });
+
+  it('rejects "capacity not assumed" next to a capacity', () => {
+    expect(rejected((f) => (f['capacityNotAssumed'] = 'Too small.'))).toContain('capacityNotAssumed');
+  });
+
+  it('keeps estimates out of a 1.0.0 file', () => {
+    expect(rejected((f) => ((f['schemaVersion'] = '1.0.0'), (f['latestBenchmarkRunId'] = 'run-2026-11-28-a')))).toContain('boolean schema is false');
+  });
+
   it('checks an Amazon link by parsing it', () => {
     expect(isAmazonUrl('https://aws.amazon.com/free/faqs/')).toBe(true);
     expect(isAmazonUrl('https://pricing.us-east-1.amazonaws.com/x')).toBe(true);
@@ -239,22 +345,60 @@ describe('the scale pages', () => {
       }
     });
 
-    it(`/${path} holds no price and no capacity number while there are no facts`, async () => {
-      expect(PROFILE_FACTS).toEqual([]);
+  }
+
+  for (const path of ['scale-guide', 'operator-release-notes']) {
+    it(`/${path} holds no price and no capacity number`, async () => {
       const text = ((await RouterTestingHarness.create('/' + path)).routeNativeElement as HTMLElement).textContent ?? '';
       expect(text).not.toMatch(/\$\s?\d/);
       expect(text).not.toMatch(/\bUSD\s?\d/i);
       expect(text).not.toMatch(/\d\s*(req\/s|requests?\s*(\/|per|a)\s*(s\b|sec))/i);
+      expect(text).not.toContain('Not measured yet');
     });
   }
 
-  it('shows "Not measured yet" for every price and capacity cell of the comparison', async () => {
-    const page = (await RouterTestingHarness.create('/profile-comparison')).routeNativeElement as HTMLElement;
-    const rows = [...page.querySelectorAll('#comparison-table tbody tr')];
-    expect(rows.map((r) => r.getAttribute('data-profile'))).toEqual(['trial', 'scale']);
-    for (const row of rows) {
-      const cells = [...row.querySelectorAll('td')].slice(-2).map((td) => td.textContent?.trim());
-      expect(cells).toEqual(['Not measured yet', 'Not measured yet']);
+  it('publishes only estimates today, one option per facts file', () => {
+    expect(PROFILE_FACTS.map((f) => f.profile)).toEqual(['on-prem', 'scale', 'trial']);
+    for (const facts of PROFILE_FACTS) {
+      for (const figure of [...facts.prices, ...facts.capacity]) expect(figure.kind, facts.profile).toBe('estimate');
+      expect(facts.assumptions?.length, facts.profile).toBeGreaterThan(0);
+    }
+  });
+
+  const comparison = async () => (await RouterTestingHarness.create('/profile-comparison')).routeNativeElement as HTMLElement;
+  const cells = (page: HTMLElement, row: string) => [...page.querySelectorAll(`#comparison-table tr[data-row="${row}"] td`)].map((td) => td.textContent?.trim());
+
+  it('compares trial, scale and on-prem, every figure marked as an estimate', async () => {
+    const page = await comparison();
+    expect([...page.querySelectorAll('#comparison-table thead th[data-option]')].map((th) => th.textContent?.trim())).toEqual(['trial', 'scale', 'on-prem']);
+    expect(page.querySelector('#estimates-banner')?.textContent).toContain('Estimates, not measured on a deployment');
+    const total = (name: string) => {
+      const facts = PROFILE_FACTS.find((f) => f.profile === name);
+      const sum = facts?.prices.reduce((cents, p) => cents + Math.round(p.usdPerUnit * (p.monthlyQuantity ?? 0) * 100), 0) ?? 0;
+      return `Estimate: USD ${(sum / 100).toFixed(2)}`;
+    };
+    expect(cells(page, 'price')).toEqual([total('trial'), total('scale'), 'No AWS price']);
+    expect(cells(page, 'capacity')).toEqual(['Not assumed', 'Estimate: 50', 'Estimate: 50']);
+    expect(cells(page, 'viewers')).toEqual(['Not assumed', 'Estimate: 131,400', 'Estimate: 131,400']);
+    expect(page.textContent).not.toMatch(/Measured:/);
+  });
+
+  it('shows each price line with its Amazon price list, and each option with its assumptions', async () => {
+    const page = await comparison();
+    for (const facts of PROFILE_FACTS) {
+      const heading = page.querySelector(`#figures-${facts.profile}`);
+      expect(heading?.textContent?.trim()).toBe(`Estimate for ${facts.profile}`);
+      expect(page.querySelector(`#assumptions-${facts.profile}`)?.nextElementSibling?.querySelectorAll('li').length).toBe(facts.assumptions?.length);
+      if (facts.prices.length === 0) continue;
+      const table = page.querySelector(`[aria-label="Prices of ${facts.profile}"] table`) as HTMLElement;
+      const rows = [...table.querySelectorAll('tbody tr')];
+      expect(rows.length).toBe(facts.prices.length);
+      rows.forEach((row, i) => {
+        expect(row.querySelector('td')?.textContent?.trim()).toBe('Estimate');
+        expect(row.querySelector('a')?.getAttribute('href')).toBe(facts.prices[i].reference.url);
+        expect(row.textContent).toContain(facts.prices[i].reference.publicationDate);
+      });
+      expect(table.querySelector('tfoot')?.textContent).toContain('Estimate: total a month');
     }
   });
 

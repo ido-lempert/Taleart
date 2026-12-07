@@ -1,7 +1,8 @@
 // The docs' generated data (spine AD-19 and AD-27): the environment variable table, from
 // deploy/contract/env-contract.json, and the profile facts, from validated profile-facts.json files.
 // Pure functions plus `buildDocsData`; generate-docs-data.mjs writes the two files and fails the build on any error.
-// The docs build never holds a price or capacity figure that does not come from a validated facts file.
+// The docs build never holds a price or capacity figure that does not come from a validated facts file. A figure is
+// `measured` (needs a benchmark run) or `estimate` (needs written assumptions, and is shown as an estimate).
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import AjvModule from 'ajv/dist/2020.js';
@@ -148,10 +149,19 @@ function readJson(path, name, errors) {
   }
 }
 
+/** Seconds in the 730-hour month the estimates use. */
+export const SECONDS_PER_MONTH = 730 * 3600;
+
+/** Monthly active viewers an estimate's inputs give: peak rate over the peak factor, a month long, per page view, per viewer. */
+export function assumedViewers(requestsPerSecond, { requestsPerPageView, pageViewsPerViewerPerMonth, peakToAverageFactor }) {
+  return Math.floor((requestsPerSecond * SECONDS_PER_MONTH) / peakToAverageFactor / requestsPerPageView / pageViewsPerViewerPerMonth);
+}
+
 /**
  * Reads the bench results of `benchDir` and the facts files of `factsDir`, validates both against the schemas of
  * `schemaDir`, and returns the profiles (sorted by name) with every problem found. A facts file counts only when it
- * is valid, its Amazon links parse as Amazon links, and each benchmark run id it names is the runId of a valid bench result.
+ * is valid, its Amazon links parse as Amazon links, each benchmark run id it names is the runId of a valid bench result,
+ * and each estimate's viewer figure follows from its stated inputs.
  */
 export function loadFacts(factsDir = FACTS_DIR, benchDir = BENCH_DIR, schemaDir = SCHEMA_DIR) {
   const errors = [];
@@ -180,12 +190,20 @@ export function loadFacts(factsDir = FACTS_DIR, benchDir = BENCH_DIR, schemaDir 
       if (!isAmazonUrl(price.reference.url)) errors.push(`${label}: /prices/${index}/reference/url is not an Amazon page (${price.reference.url})`);
       if (!isAmazonUrl(price.freeTier.url)) errors.push(`${label}: /prices/${index}/freeTier/url is not an Amazon page (${price.freeTier.url})`);
     }
+    for (const [index, entry] of facts.capacity.entries()) {
+      if (entry.kind !== 'estimate') continue;
+      const expected = assumedViewers(entry.requestsPerSecondAtP95, entry.viewers);
+      if (entry.viewers.monthlyActiveViewers !== expected) {
+        errors.push(`${label}: /capacity/${index}/viewers/monthlyActiveViewers is ${entry.viewers.monthlyActiveViewers}, but its inputs give ${expected}`);
+      }
+    }
+    if (facts.capacityNotAssumed && facts.capacity.length > 0) errors.push(`${label}: /capacityNotAssumed says no capacity is assumed, but /capacity has entries`);
     const cited = [
       ['/latestBenchmarkRunId', facts.latestBenchmarkRunId],
       ...facts.capacity.map((entry, index) => [`/capacity/${index}/benchmarkRunId`, entry.benchmarkRunId]),
     ];
     for (const [path, id] of cited) {
-      if (!runIds.has(id)) errors.push(`${label}: ${path} names the benchmark run ${id}, which is not the runId of any valid bench result in bench-results/`);
+      if (id !== undefined && !runIds.has(id)) errors.push(`${label}: ${path} names the benchmark run ${id}, which is not the runId of any valid bench result in bench-results/`);
     }
     if (profiles.some((profile) => profile.profile === facts.profile)) errors.push(`${label}: the profile ${facts.profile} has another facts file`);
     if (errors.length === before) profiles.push(facts);
@@ -199,21 +217,35 @@ export function renderFactsTs(profiles) {
   const body = profiles.length === 0 ? '[]' : `${JSON.stringify(profiles, null, 2)}`;
   return (
     HEADER +
-    `export interface PriceFact {
+    `export type FigureKind = 'measured' | 'estimate';
+
+export interface PriceFact {
+  kind?: FigureKind;
   line: string;
   unit: string;
   usdPerUnit: number;
+  monthlyQuantity?: number;
   region: string;
   dateVerified: string;
-  reference: { kind: 'price-list-api' | 'pricing-page'; url: string };
+  reference: { kind: 'price-list-api' | 'pricing-page'; url: string; publicationDate?: string };
   freeTier: { url: string; date: string };
 }
 
+export interface AssumedViewers {
+  requestsPerPageView: number;
+  pageViewsPerViewerPerMonth: number;
+  peakToAverageFactor: number;
+  monthlyActiveViewers: number;
+}
+
 export interface CapacityFact {
+  kind?: FigureKind;
   requestsPerSecondAtP95: number;
   region: string;
   dateVerified: string;
-  benchmarkRunId: string;
+  benchmarkRunId?: string;
+  basis?: string;
+  viewers?: AssumedViewers;
 }
 
 export interface ProfileFacts {
@@ -221,12 +253,14 @@ export interface ProfileFacts {
   profile: string;
   region: string;
   dateVerified: string;
-  latestBenchmarkRunId: string;
+  latestBenchmarkRunId?: string;
+  assumptions?: string[];
+  capacityNotAssumed?: string;
   prices: PriceFact[];
   capacity: CapacityFact[];
 }
 
-/** Validated profile facts (apps/docs/src/content/profile-facts). Empty until a profile publishes its facts. */
+/** Validated profile facts (apps/docs/src/content/profile-facts). One entry per option that published its facts. */
 export const PROFILE_FACTS: readonly ProfileFacts[] = ${body};
 `
   );

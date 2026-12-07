@@ -135,7 +135,16 @@ only to override).
 
 ## Facts for the docs
 
-The docs show a price or a capacity number only from a validated facts file. Put a profile's `profile-facts.json` in `apps/docs/src/content/profile-facts/` (one file per profile) and the bench result files it cites in `apps/docs/src/content/bench-results/`. The docs build (`nx run docs:generate-docs-data`) fails when a figure lacks its region, the date it was verified, an Amazon (amazon.com or amazonaws.com) link, or, for capacity, a benchmark run id found in one of those bench results. With no files the docs publish no figures and say "Not measured yet".
+The docs show a price or a capacity number only from a validated facts file. Put a profile's `profile-facts.json` in `apps/docs/src/content/profile-facts/` (one file per option) and the bench result files it cites in `apps/docs/src/content/bench-results/`. A figure is `measured` (the default) or `estimate` (spine AD-27; schema 1.1.0). The docs build (`nx run docs:generate-docs-data`) fails when:
+
+| Figure | Needs |
+| --- | --- |
+| Any | A region and the date it was verified; a price also needs an Amazon (amazon.com or amazonaws.com) link and the Free Tier page with the date it was read. |
+| `measured` capacity or price | A benchmark run id (`latestBenchmarkRunId`, and per capacity entry) found in one of those bench results. |
+| `estimate` price | The file's written `assumptions`, a `monthlyQuantity`, and the price list's `publicationDate`. No run id. |
+| `estimate` capacity | The file's `assumptions`, a `basis`, and the viewer inputs, whose arithmetic the build checks. No run id. |
+
+The committed files are estimates, which the docs label as such. An option with no file shows "Not measured yet".
 
 ## Data and volumes
 

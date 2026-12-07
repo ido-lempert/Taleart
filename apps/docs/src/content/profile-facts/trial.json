@@ -1,0 +1,146 @@
+{
+  "schemaVersion": "1.1.0",
+  "profile": "trial",
+  "region": "us-east-1",
+  "dateVerified": "2026-12-07",
+  "capacityNotAssumed": "The instance has 2 GiB of memory and also runs the database, below the 2 vCPU, 4 GB host of the design target, so no capacity is assumed for it.",
+  "assumptions": [
+    "Region us-east-1 (N. Virginia), On-Demand prices, 730 hours in a month, no discount, no tax, no support plan.",
+    "No free allowance and no Free Tier credit is subtracted: these are the list prices.",
+    "Instance t3.small (2 vCPU, 2 GiB, x86_64). The blueprint picks, from the types your account reports as free-plan eligible, the one with the least memory, then vCPUs, then name, with at least 2 vCPU and 2 GiB. With the list in the Amazon EC2 Free Tier guide (read 2026-12-07) that is t3.small; your account may report another list.",
+    "One encrypted gp3 volume of 20 GB (the module default) at the included baseline performance, and one Elastic IP address held all month.",
+    "Average CPU stays within the T3 baseline. T3 instances run in unlimited mode by default, which bills CPU above the baseline at $0.05 per vCPU-hour; that is not included.",
+    "Media in S3 Standard: 10 GB stored, 10,000 write or list requests and 1,200,000 read requests a month (3 media files per page view).",
+    "Traffic priced: 100 GB of data out a month. At an assumed 250 KB per page view that is 400,000 page views, or 20,000 monthly active viewers at 20 page views each. Each further 100 GB costs about $9.00.",
+    "Not included: your own domain, backups and snapshots (the trial has none), CloudWatch beyond the instance defaults."
+  ],
+  "prices": [
+    {
+      "kind": "estimate",
+      "line": "EC2 t3.small, Linux",
+      "unit": "hour",
+      "usdPerUnit": 0.0208,
+      "monthlyQuantity": 730,
+      "region": "us-east-1",
+      "dateVerified": "2026-12-07",
+      "reference": {
+        "kind": "price-list-api",
+        "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonEC2/20261203190139/us-east-1/index.csv",
+        "publicationDate": "2026-12-03"
+      },
+      "freeTier": {
+        "url": "https://aws.amazon.com/free/faqs/",
+        "date": "2026-12-07"
+      }
+    },
+    {
+      "kind": "estimate",
+      "line": "EBS gp3 volume",
+      "unit": "GB-month",
+      "usdPerUnit": 0.08,
+      "monthlyQuantity": 20,
+      "region": "us-east-1",
+      "dateVerified": "2026-12-07",
+      "reference": {
+        "kind": "price-list-api",
+        "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonEC2/20261203190139/us-east-1/index.csv",
+        "publicationDate": "2026-12-03"
+      },
+      "freeTier": {
+        "url": "https://aws.amazon.com/free/faqs/",
+        "date": "2026-12-07"
+      }
+    },
+    {
+      "kind": "estimate",
+      "line": "Public IPv4 address",
+      "unit": "hour",
+      "usdPerUnit": 0.005,
+      "monthlyQuantity": 730,
+      "region": "us-east-1",
+      "dateVerified": "2026-12-07",
+      "reference": {
+        "kind": "price-list-api",
+        "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonVPC/20261204192521/us-east-1/index.csv",
+        "publicationDate": "2026-12-04"
+      },
+      "freeTier": {
+        "url": "https://aws.amazon.com/free/faqs/",
+        "date": "2026-12-07"
+      }
+    },
+    {
+      "kind": "estimate",
+      "line": "S3 Standard storage",
+      "unit": "GB-month",
+      "usdPerUnit": 0.023,
+      "monthlyQuantity": 10,
+      "region": "us-east-1",
+      "dateVerified": "2026-12-07",
+      "reference": {
+        "kind": "price-list-api",
+        "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonS3/20261129213300/us-east-1/index.csv",
+        "publicationDate": "2026-11-29"
+      },
+      "freeTier": {
+        "url": "https://aws.amazon.com/free/faqs/",
+        "date": "2026-12-07"
+      }
+    },
+    {
+      "kind": "estimate",
+      "line": "S3 write and list requests",
+      "unit": "request",
+      "usdPerUnit": 5e-06,
+      "monthlyQuantity": 10000,
+      "region": "us-east-1",
+      "dateVerified": "2026-12-07",
+      "reference": {
+        "kind": "price-list-api",
+        "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonS3/20261129213300/us-east-1/index.csv",
+        "publicationDate": "2026-11-29"
+      },
+      "freeTier": {
+        "url": "https://aws.amazon.com/free/faqs/",
+        "date": "2026-12-07"
+      }
+    },
+    {
+      "kind": "estimate",
+      "line": "S3 read requests",
+      "unit": "request",
+      "usdPerUnit": 4e-07,
+      "monthlyQuantity": 1200000,
+      "region": "us-east-1",
+      "dateVerified": "2026-12-07",
+      "reference": {
+        "kind": "price-list-api",
+        "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonS3/20261129213300/us-east-1/index.csv",
+        "publicationDate": "2026-11-29"
+      },
+      "freeTier": {
+        "url": "https://aws.amazon.com/free/faqs/",
+        "date": "2026-12-07"
+      }
+    },
+    {
+      "kind": "estimate",
+      "line": "Data transfer out to the internet",
+      "unit": "GB",
+      "usdPerUnit": 0.09,
+      "monthlyQuantity": 100,
+      "region": "us-east-1",
+      "dateVerified": "2026-12-07",
+      "reference": {
+        "kind": "price-list-api",
+        "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AWSDataTransfer/20261119105841/us-east-1/index.csv",
+        "publicationDate": "2026-11-19"
+      },
+      "freeTier": {
+        "url": "https://aws.amazon.com/free/faqs/",
+        "date": "2026-12-07"
+      }
+    }
+  ],
+  "capacity": []
+}

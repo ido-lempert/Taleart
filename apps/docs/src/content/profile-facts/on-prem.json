@@ -1,0 +1,29 @@
+{
+  "schemaVersion": "1.1.0",
+  "profile": "on-prem",
+  "region": "on-premises",
+  "dateVerified": "2026-12-07",
+  "assumptions": [
+    "One host of 2 vCPU and 4 GB running the Compose install (proxy, API, dashboard and PostgreSQL) on a local disk.",
+    "No AWS price: you pay for your own host, disk, network and the time to run it, none of which is estimated here.",
+    "Capacity is not a benchmark. It is the design target NFR-006 (95th percentile delivery response within 300 ms at 50 requests a second on 2 vCPU and 4 GB), taken as met.",
+    "Viewer inputs: 5 requests per page view (one zone answer, three media files, one analytics send, all counted against the same rate although the target covers delivery requests only), 20 page views per viewer per month, a peak 10 times the average. Change an input and the viewer figure changes with it.",
+    "At the assumed capacity and 250 KB per page view the host sends about 657 GB a month; check your network allows it."
+  ],
+  "prices": [],
+  "capacity": [
+    {
+      "kind": "estimate",
+      "requestsPerSecondAtP95": 50,
+      "region": "on-premises",
+      "dateVerified": "2026-12-07",
+      "basis": "Design target NFR-006 on the host it names (2 vCPU, 4 GB). Not measured.",
+      "viewers": {
+        "requestsPerPageView": 5,
+        "pageViewsPerViewerPerMonth": 20,
+        "peakToAverageFactor": 10,
+        "monthlyActiveViewers": 131400
+      }
+    }
+  ]
+}

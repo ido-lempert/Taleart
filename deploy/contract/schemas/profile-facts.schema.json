@@ -2,66 +2,136 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/ido-lempert/Taleart/blob/main/deploy/contract/schemas/profile-facts.schema.json",
   "title": "TaleArt profile facts",
-  "description": "The `profile-facts.json` the IaC repository publishes after it applies and benchmarks a profile (spine AD-27). The docs build reads it and refuses a price or capacity figure the file does not back with a region, a date, an Amazon reference link and, for capacity, a benchmark run id. The schema is versioned with schemaVersion. It uses the `date` and `date-time` formats: a validator registers them (Ajv without ajv-formats needs addFormat, see apps/bench/src/schemas.mjs).",
+  "description": "The `profile-facts.json` of one deployment option (spine AD-27). A figure is `measured` (the default when it has no `kind`) or `estimate`. The docs build refuses a figure without a region and a date, a price without an Amazon reference link, a measured capacity without a benchmark run id, and an estimate without the file's written assumptions. An estimate never names a benchmark run. Version 1.0.0 files (measured figures only) stay valid; `estimate` needs 1.1.0. The schema uses the `date` and `date-time` formats: a validator registers them (Ajv without ajv-formats needs addFormat, see apps/bench/src/schemas.mjs).",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schemaVersion", "profile", "region", "dateVerified", "latestBenchmarkRunId", "prices", "capacity"],
+  "required": ["schemaVersion", "profile", "region", "dateVerified", "prices", "capacity"],
   "properties": {
-    "schemaVersion": { "const": "1.0.0" },
+    "schemaVersion": { "enum": ["1.0.0", "1.1.0"] },
     "profile": { "type": "string", "minLength": 1 },
-    "region": { "type": "string", "minLength": 1, "description": "The AWS region every figure below is for." },
-    "dateVerified": { "type": "string", "format": "date", "description": "When the figures were last checked against their reference pages." },
-    "latestBenchmarkRunId": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{5,79}$", "description": "The runId of the newest bench-result file for this profile." },
-    "prices": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": ["line", "unit", "usdPerUnit", "region", "dateVerified", "reference", "freeTier"],
+    "region": { "type": "string", "minLength": 1, "description": "The AWS region every figure below is for, or `on-premises` for the on-premises install." },
+    "dateVerified": { "type": "string", "format": "date", "description": "When the figures were last checked against their sources." },
+    "latestBenchmarkRunId": { "$ref": "#/$defs/runId", "description": "The runId of the newest bench-result file for this profile. Required with any measured figure; not allowed when every figure is an estimate." },
+    "assumptions": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 }, "description": "Every assumption behind the estimate figures, in plain sentences. Required with any estimate." },
+    "capacityNotAssumed": { "type": "string", "minLength": 1, "description": "Why an estimate file states no capacity at all." },
+    "prices": { "type": "array", "items": { "$ref": "#/$defs/price" } },
+    "capacity": { "type": "array", "items": { "$ref": "#/$defs/capacity" } }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "schemaVersion": { "const": "1.0.0" } } },
+      "then": {
+        "required": ["latestBenchmarkRunId"],
         "properties": {
-          "line": { "type": "string", "minLength": 1, "description": "The billed line, such as `RDS PostgreSQL db.t4g.micro`." },
-          "unit": { "type": "string", "minLength": 1, "description": "What one unit is, such as `hour` or `GB-month`." },
-          "usdPerUnit": { "type": "number", "minimum": 0, "description": "Generated from the AWS Price List API, never typed." },
-          "region": { "type": "string", "minLength": 1 },
-          "dateVerified": { "type": "string", "format": "date" },
+          "latestBenchmarkRunId": true,
+          "assumptions": false,
+          "capacityNotAssumed": false,
+          "prices": { "type": "array", "items": { "type": "object", "properties": { "kind": false, "monthlyQuantity": false } } },
+          "capacity": { "type": "array", "items": { "type": "object", "properties": { "kind": false, "basis": false, "viewers": false } } }
+        }
+      }
+    },
+    {
+      "if": {
+        "anyOf": [
+          { "required": ["prices"], "properties": { "prices": { "type": "array", "contains": { "$ref": "#/$defs/isEstimate" } } } },
+          { "required": ["capacity"], "properties": { "capacity": { "type": "array", "contains": { "$ref": "#/$defs/isEstimate" } } } }
+        ]
+      },
+      "then": { "required": ["assumptions"], "properties": { "assumptions": true } }
+    },
+    {
+      "if": {
+        "anyOf": [
+          { "required": ["prices"], "properties": { "prices": { "type": "array", "contains": { "not": { "$ref": "#/$defs/isEstimate" } } } } },
+          { "required": ["capacity"], "properties": { "capacity": { "type": "array", "contains": { "not": { "$ref": "#/$defs/isEstimate" } } } } }
+        ]
+      },
+      "then": { "required": ["latestBenchmarkRunId"], "properties": { "latestBenchmarkRunId": true } },
+      "else": {
+        "if": { "required": ["assumptions"], "properties": { "assumptions": true } },
+        "then": { "properties": { "latestBenchmarkRunId": false } }
+      }
+    }
+  ],
+  "$defs": {
+    "isEstimate": { "type": "object", "required": ["kind"], "properties": { "kind": { "const": "estimate" } } },
+    "kind": { "enum": ["measured", "estimate"] },
+    "runId": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{5,79}$" },
+    "price": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["line", "unit", "usdPerUnit", "region", "dateVerified", "reference", "freeTier"],
+      "properties": {
+        "kind": { "$ref": "#/$defs/kind" },
+        "line": { "type": "string", "minLength": 1, "description": "The billed line, such as `RDS PostgreSQL db.t4g.micro`." },
+        "unit": { "type": "string", "minLength": 1, "description": "What one unit is, such as `hour` or `GB-month`." },
+        "usdPerUnit": { "type": "number", "minimum": 0, "description": "Generated from the AWS Price List API, never typed." },
+        "monthlyQuantity": { "type": "number", "minimum": 0, "description": "Units a month the estimate assumes (730 hours in a month). Required for an estimate." },
+        "region": { "type": "string", "minLength": 1 },
+        "dateVerified": { "type": "string", "format": "date" },
+        "reference": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "url"],
+          "properties": {
+            "kind": { "enum": ["price-list-api", "pricing-page"] },
+            "url": { "$ref": "#/$defs/amazonUrl" },
+            "publicationDate": { "type": "string", "format": "date", "description": "The publication date the price list states. Required for an estimate read from the Price List API." }
+          }
+        },
+        "freeTier": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["url", "date"],
+          "description": "The Free Tier allowance is not in the Price List API: it links the AWS Free Tier page and the date it was read.",
+          "properties": {
+            "url": { "$ref": "#/$defs/amazonUrl" },
+            "date": { "type": "string", "format": "date" }
+          }
+        }
+      },
+      "if": { "$ref": "#/$defs/isEstimate" },
+      "then": {
+        "required": ["monthlyQuantity"],
+        "properties": {
+          "monthlyQuantity": true,
           "reference": {
             "type": "object",
-            "additionalProperties": false,
-            "required": ["kind", "url"],
-            "properties": {
-              "kind": { "enum": ["price-list-api", "pricing-page"] },
-              "url": { "$ref": "#/$defs/amazonUrl" }
-            }
-          },
-          "freeTier": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": ["url", "date"],
-            "description": "The Free Tier allowance is not in the Price List API: it links the AWS Free Tier page and the date it was read.",
-            "properties": {
-              "url": { "$ref": "#/$defs/amazonUrl" },
-              "date": { "type": "string", "format": "date" }
-            }
+            "if": { "required": ["kind"], "properties": { "kind": { "const": "price-list-api" } } },
+            "then": { "required": ["publicationDate"], "properties": { "publicationDate": true } }
           }
         }
       }
     },
     "capacity": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": ["requestsPerSecondAtP95", "region", "dateVerified", "benchmarkRunId"],
-        "properties": {
-          "requestsPerSecondAtP95": { "type": "number", "minimum": 0 },
-          "region": { "type": "string", "minLength": 1 },
-          "dateVerified": { "type": "string", "format": "date" },
-          "benchmarkRunId": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{5,79}$" }
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["requestsPerSecondAtP95", "region", "dateVerified"],
+      "properties": {
+        "kind": { "$ref": "#/$defs/kind" },
+        "requestsPerSecondAtP95": { "type": "number", "minimum": 0 },
+        "region": { "type": "string", "minLength": 1 },
+        "dateVerified": { "type": "string", "format": "date" },
+        "benchmarkRunId": { "$ref": "#/$defs/runId" },
+        "basis": { "type": "string", "minLength": 1, "description": "What an estimate is derived from. Estimate only." },
+        "viewers": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["requestsPerPageView", "pageViewsPerViewerPerMonth", "peakToAverageFactor", "monthlyActiveViewers"],
+          "description": "Estimate only. monthlyActiveViewers = floor(requestsPerSecondAtP95 / peakToAverageFactor * 2628000 / requestsPerPageView / pageViewsPerViewerPerMonth), where 2628000 is the seconds of a 730-hour month. The docs build checks the arithmetic.",
+          "properties": {
+            "requestsPerPageView": { "type": "number", "exclusiveMinimum": 0 },
+            "pageViewsPerViewerPerMonth": { "type": "number", "exclusiveMinimum": 0 },
+            "peakToAverageFactor": { "type": "number", "minimum": 1 },
+            "monthlyActiveViewers": { "type": "integer", "minimum": 0 }
+          }
         }
-      }
-    }
-  },
-  "$defs": {
+      },
+      "if": { "$ref": "#/$defs/isEstimate" },
+      "then": { "required": ["basis", "viewers"], "properties": { "basis": true, "viewers": true, "benchmarkRunId": false } },
+      "else": { "required": ["benchmarkRunId"], "properties": { "benchmarkRunId": true, "basis": false, "viewers": false } }
+    },
     "amazonUrl": {
       "type": "string",
       "pattern": "^https://([a-z0-9-]+\\.)*(amazon\\.com|amazonaws\\.com)/",

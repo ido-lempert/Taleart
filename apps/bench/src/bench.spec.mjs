@@ -175,6 +175,55 @@ describe('the profile-facts schema', () => {
   });
 });
 
+describe('the profile-facts schema and estimates (1.1.0)', () => {
+  const estimate = () => {
+    const value = facts();
+    value.schemaVersion = '1.1.0';
+    delete value.latestBenchmarkRunId;
+    value.assumptions = ['One assumed thing.'];
+    Object.assign(value.prices[0], { kind: 'estimate', monthlyQuantity: 730 });
+    value.prices[0].reference.publicationDate = '2026-11-01';
+    const [entry] = value.capacity;
+    delete entry.benchmarkRunId;
+    Object.assign(entry, {
+      kind: 'estimate',
+      basis: 'A design target.',
+      viewers: { requestsPerPageView: 5, pageViewsPerViewerPerMonth: 20, peakToAverageFactor: 10, monthlyActiveViewers: 315360 },
+    });
+    return value;
+  };
+  const cut = (mutate) => {
+    const value = estimate();
+    mutate(value);
+    return validateProfileFacts(value).ok;
+  };
+
+  it('accepts an estimate with assumptions and no run id, and a measured 1.1.0 file', () => {
+    expect(validateProfileFacts(estimate())).toEqual({ ok: true, errors: [] });
+    expect(validateProfileFacts({ ...facts(), schemaVersion: '1.1.0' })).toEqual({ ok: true, errors: [] });
+  });
+
+  it('refuses an estimate without its provenance, or with a run id', () => {
+    expect(cut((f) => delete f.assumptions)).toBe(false);
+    expect(cut((f) => delete f.region)).toBe(false);
+    expect(cut((f) => delete f.prices[0].region)).toBe(false);
+    expect(cut((f) => delete f.prices[0].dateVerified)).toBe(false);
+    expect(cut((f) => delete f.prices[0].reference)).toBe(false);
+    expect(cut((f) => delete f.prices[0].reference.publicationDate)).toBe(false);
+    expect(cut((f) => delete f.capacity[0].basis)).toBe(false);
+    expect(cut((f) => (f.latestBenchmarkRunId = 'bench-20261128T100000-abc123'))).toBe(false);
+    expect(cut((f) => (f.capacity[0].benchmarkRunId = 'bench-20261128T100000-abc123'))).toBe(false);
+    expect(cut((f) => (f.schemaVersion = '1.0.0'))).toBe(false);
+  });
+
+  it('refuses a measured capacity without a run id', () => {
+    const value = { ...facts(), schemaVersion: '1.1.0' };
+    value.capacity[0].kind = 'measured';
+    delete value.capacity[0].benchmarkRunId;
+    expect(validateProfileFacts(value).ok).toBe(false);
+  });
+});
+
 describe('the files around the schemas', () => {
   it('keeps the schemas next to the contract and versions them', () => {
     for (const file of ['bench-result', 'profile-facts']) {

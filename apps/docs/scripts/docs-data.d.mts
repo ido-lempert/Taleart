@@ -36,6 +36,12 @@ export const FACTS_FILE: string;
 
 export function envTableRows(contract: EnvContract): EnvRow[];
 export function renderEnvTableTs(contract: EnvContract): string;
+export const SECONDS_PER_MONTH: number;
+
+export function assumedViewers(
+  requestsPerSecond: number,
+  inputs: { requestsPerPageView: number; pageViewsPerViewerPerMonth: number; peakToAverageFactor: number },
+): number;
 export function isAmazonUrl(value: string): boolean;
 export function loadFacts(
   factsDir?: string,
