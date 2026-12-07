@@ -7,6 +7,18 @@
   "implicitDependencies": ["api"],
   "// targets": "bench: needs a PostgreSQL server it may create and drop databases on (BENCH_DATABASE_URL, a name ending in _bench). It builds the API first and starts the built one. Never cached: it measures.",
   "targets": {
+    "test": {
+      "inputs": [
+        "default",
+        "^production",
+        { "externalDependencies": ["vitest"] },
+        { "env": "CI" },
+        { "dependentTasksOutputFiles": "**/*.js", "transitive": true },
+        "{workspaceRoot}/deploy/contract/schemas/*.json",
+        "{workspaceRoot}/deploy/contract/env-contract.json",
+        "{workspaceRoot}/gradle.properties"
+      ]
+    },
     "bench": {
       "executor": "nx:run-commands",
       "cache": false,

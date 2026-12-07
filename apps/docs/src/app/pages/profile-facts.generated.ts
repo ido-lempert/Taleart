@@ -81,25 +81,30 @@ export const PROFILE_FACTS: readonly ProfileFacts[] = [
     "assumptions": [
       "Region us-east-1 (N. Virginia), On-Demand prices, 730 hours in a month, no discount, no tax, no support plan.",
       "No free allowance and no Free Tier credit is subtracted: these are the list prices.",
-      "This is the smallest size assumed for the estimate. The blueprint does not build the scale profile yet, so these sizes are not its defaults.",
-      "Linux x86 Fargate tasks: two API tasks of 1 vCPU and 2 GB, one dashboard task and one jobs task of 0.25 vCPU and 0.5 GB running all month, and a one-off migrate task of 0.5 vCPU and 1 GB for 1 hour a month in total. Default ephemeral storage.",
-      "RDS PostgreSQL db.t4g.small (2 vCPU, 2 GiB), Multi-AZ with one standby, 20 GB of gp3 storage, backup storage beyond what comes with the database not included.",
+      "The sizes are the defaults of the scale module of the AWS blueprint. The module is built and checked offline; it has not been applied or verified in a real AWS account, so no line here was seen on a bill. The sizes are starting points, not measured.",
+      "ARM64 (Graviton) Linux Fargate tasks with the default ephemeral storage: 2 API tasks of 1 vCPU and 2 GB, one dashboard task and one jobs task of 0.25 vCPU and 0.5 GB running all month, and the one-off migrate task of 0.5 vCPU and 1 GB for 1 hour a month in total.",
+      "The API stays at its minimum of 2 tasks. CPU autoscaling may run up to 4: each extra task running all month adds about $32.48 with its public address.",
+      "RDS PostgreSQL db.t4g.small (2 vCPU, 2 GiB), Multi-AZ with one standby, 20 GB of gp3 storage.",
       "One Application Load Balancer across two Availability Zones, using 1 capacity unit (LCU) on average.",
-      "No NAT gateway: the tasks sit in public subnets, each with a public IPv4 address (4), and the load balancer holds 2 more, so 6 addresses. With private subnets instead, each NAT gateway adds $0.045 an hour plus $0.045 per GB processed (not included).",
+      "No NAT gateway: the tasks sit in public subnets, each with a public IPv4 address (4), and the load balancer holds 2 more, so 6 addresses. A NAT gateway instead would add $0.045 an hour plus $0.045 per GB processed (the module creates none).",
       "Media in S3 Standard: 10 GB stored, 10,000 write or list requests and 1,200,000 read requests a month (3 media files per page view).",
+      "The S3 requests of the load balancer readiness checks (each check asks about one key) are not counted; they are well under a dollar a month.",
       "CloudFront in front for viewers in the United States, 2,000,000 HTTPS requests a month, priced at its United States rates; no saving from its cache is taken off the S3 or load balancer lines.",
+      "AWS WAF on CloudFront, on by default in the module: one web ACL with one rate-based rule, inspecting the same 2,000,000 requests.",
+      "CloudWatch Logs: 1 GB of container logs ingested a month and 1 GB-month stored (the module keeps them 30 days), priced without compression. 2 standard alarms, the pair CPU target tracking creates.",
       "Traffic priced: 100 GB of data out a month. At an assumed 250 KB per page view that is 400,000 page views, or 20,000 monthly active viewers at 20 page views each. Each further 100 GB costs about $8.50, plus requests.",
-      "Not included: CloudWatch logs and metrics, Secrets Manager or Parameter Store, Route 53 and your domain, container registry, traffic between Availability Zones, a web application firewall, burstable database CPU credits above the baseline, extra tasks during a deploy.",
+      "Billed by AWS and not included: RDS backup storage beyond what comes with the database, storage the database grows into (autoscaling up to 100 GB), database CPU credits above the burstable baseline, a final snapshot if you keep one; extra tasks during autoscaling and deployments; the one-off database restore task used when moving data in; data CloudFront sends to the load balancer, such as uploads ($0.020 per GB); traffic between Availability Zones; the AWS KMS requests that decrypt the SSM parameters when a task starts; CloudWatch custom metrics, Container Insights or WAF logs if you turn them on (the module does not); CloudFront invalidations; Route 53 and your domain (the module creates no DNS records).",
+      "No line of their own: the VPC, internet gateway, subnets, security groups and S3 gateway endpoint; the ECS cluster; IAM roles; the standard SSM Parameter Store parameters; public ACM certificates you attach; the CloudFront cache and origin request policies. Container images come from Docker Hub, so no AWS registry is billed.",
       "Capacity is not a benchmark. It is the design target NFR-006 (95th percentile delivery response within 300 ms at 50 requests a second on 2 vCPU and 4 GB), taken as met.",
       "Viewer inputs: 5 requests per page view (one zone answer, three media files, one analytics send, all counted against the same rate although the target covers delivery requests only), 20 page views per viewer per month, a peak 10 times the average. Change an input and the viewer figure changes with it.",
-      "The two API tasks together have the 2 vCPU and 4 GB of the target, and the database is separate. Nothing is assumed about capacity with one task down or with more tasks."
+      "The two API tasks together have the 2 vCPU and 4 GB of the target, and the database is separate. The target names no processor and nothing was measured on ARM64. Nothing is assumed about capacity with one task down or with more tasks."
     ],
     "prices": [
       {
         "kind": "estimate",
-        "line": "Fargate API tasks (2 x 1 vCPU, 2 GB): vCPU",
+        "line": "Fargate ARM64 API tasks (2 x 1 vCPU, 2 GB): vCPU",
         "unit": "vCPU-hour",
-        "usdPerUnit": 0.04048,
+        "usdPerUnit": 0.03238,
         "monthlyQuantity": 1460,
         "region": "us-east-1",
         "dateVerified": "2026-12-07",
@@ -115,9 +120,9 @@ export const PROFILE_FACTS: readonly ProfileFacts[] = [
       },
       {
         "kind": "estimate",
-        "line": "Fargate API tasks (2 x 1 vCPU, 2 GB): memory",
+        "line": "Fargate ARM64 API tasks (2 x 1 vCPU, 2 GB): memory",
         "unit": "GB-hour",
-        "usdPerUnit": 0.004445,
+        "usdPerUnit": 0.00356,
         "monthlyQuantity": 2920,
         "region": "us-east-1",
         "dateVerified": "2026-12-07",
@@ -133,9 +138,9 @@ export const PROFILE_FACTS: readonly ProfileFacts[] = [
       },
       {
         "kind": "estimate",
-        "line": "Fargate dashboard task (1 x 0.25 vCPU, 0.5 GB): vCPU",
+        "line": "Fargate ARM64 dashboard task (1 x 0.25 vCPU, 0.5 GB): vCPU",
         "unit": "vCPU-hour",
-        "usdPerUnit": 0.04048,
+        "usdPerUnit": 0.03238,
         "monthlyQuantity": 182.5,
         "region": "us-east-1",
         "dateVerified": "2026-12-07",
@@ -151,9 +156,9 @@ export const PROFILE_FACTS: readonly ProfileFacts[] = [
       },
       {
         "kind": "estimate",
-        "line": "Fargate dashboard task (1 x 0.25 vCPU, 0.5 GB): memory",
+        "line": "Fargate ARM64 dashboard task (1 x 0.25 vCPU, 0.5 GB): memory",
         "unit": "GB-hour",
-        "usdPerUnit": 0.004445,
+        "usdPerUnit": 0.00356,
         "monthlyQuantity": 365,
         "region": "us-east-1",
         "dateVerified": "2026-12-07",
@@ -169,9 +174,9 @@ export const PROFILE_FACTS: readonly ProfileFacts[] = [
       },
       {
         "kind": "estimate",
-        "line": "Fargate jobs task (1 x 0.25 vCPU, 0.5 GB): vCPU",
+        "line": "Fargate ARM64 jobs task (1 x 0.25 vCPU, 0.5 GB): vCPU",
         "unit": "vCPU-hour",
-        "usdPerUnit": 0.04048,
+        "usdPerUnit": 0.03238,
         "monthlyQuantity": 182.5,
         "region": "us-east-1",
         "dateVerified": "2026-12-07",
@@ -187,9 +192,9 @@ export const PROFILE_FACTS: readonly ProfileFacts[] = [
       },
       {
         "kind": "estimate",
-        "line": "Fargate jobs task (1 x 0.25 vCPU, 0.5 GB): memory",
+        "line": "Fargate ARM64 jobs task (1 x 0.25 vCPU, 0.5 GB): memory",
         "unit": "GB-hour",
-        "usdPerUnit": 0.004445,
+        "usdPerUnit": 0.00356,
         "monthlyQuantity": 365,
         "region": "us-east-1",
         "dateVerified": "2026-12-07",
@@ -205,9 +210,9 @@ export const PROFILE_FACTS: readonly ProfileFacts[] = [
       },
       {
         "kind": "estimate",
-        "line": "Fargate migrate task (0.5 vCPU, 1 GB, 1 hour): vCPU",
+        "line": "Fargate ARM64 migrate task (0.5 vCPU, 1 GB, 1 hour): vCPU",
         "unit": "vCPU-hour",
-        "usdPerUnit": 0.04048,
+        "usdPerUnit": 0.03238,
         "monthlyQuantity": 0.5,
         "region": "us-east-1",
         "dateVerified": "2026-12-07",
@@ -223,9 +228,9 @@ export const PROFILE_FACTS: readonly ProfileFacts[] = [
       },
       {
         "kind": "estimate",
-        "line": "Fargate migrate task (0.5 vCPU, 1 GB, 1 hour): memory",
+        "line": "Fargate ARM64 migrate task (0.5 vCPU, 1 GB, 1 hour): memory",
         "unit": "GB-hour",
-        "usdPerUnit": 0.004445,
+        "usdPerUnit": 0.00356,
         "monthlyQuantity": 1,
         "region": "us-east-1",
         "dateVerified": "2026-12-07",
@@ -413,6 +418,114 @@ export const PROFILE_FACTS: readonly ProfileFacts[] = [
           "kind": "price-list-api",
           "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonCloudFront/20261019150500/index.csv",
           "publicationDate": "2026-10-19"
+        },
+        "freeTier": {
+          "url": "https://aws.amazon.com/free/faqs/",
+          "date": "2026-12-07"
+        }
+      },
+      {
+        "kind": "estimate",
+        "line": "AWS WAF web ACL",
+        "unit": "web ACL-month",
+        "usdPerUnit": 5,
+        "monthlyQuantity": 1,
+        "region": "us-east-1",
+        "dateVerified": "2026-12-07",
+        "reference": {
+          "kind": "price-list-api",
+          "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/awswaf/20261203020826/us-east-1/index.csv",
+          "publicationDate": "2026-12-03"
+        },
+        "freeTier": {
+          "url": "https://aws.amazon.com/free/faqs/",
+          "date": "2026-12-07"
+        }
+      },
+      {
+        "kind": "estimate",
+        "line": "AWS WAF rate-based rule",
+        "unit": "rule-month",
+        "usdPerUnit": 1,
+        "monthlyQuantity": 1,
+        "region": "us-east-1",
+        "dateVerified": "2026-12-07",
+        "reference": {
+          "kind": "price-list-api",
+          "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/awswaf/20261203020826/us-east-1/index.csv",
+          "publicationDate": "2026-12-03"
+        },
+        "freeTier": {
+          "url": "https://aws.amazon.com/free/faqs/",
+          "date": "2026-12-07"
+        }
+      },
+      {
+        "kind": "estimate",
+        "line": "AWS WAF requests inspected",
+        "unit": "request",
+        "usdPerUnit": 6e-7,
+        "monthlyQuantity": 2000000,
+        "region": "us-east-1",
+        "dateVerified": "2026-12-07",
+        "reference": {
+          "kind": "price-list-api",
+          "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/awswaf/20261203020826/us-east-1/index.csv",
+          "publicationDate": "2026-12-03"
+        },
+        "freeTier": {
+          "url": "https://aws.amazon.com/free/faqs/",
+          "date": "2026-12-07"
+        }
+      },
+      {
+        "kind": "estimate",
+        "line": "CloudWatch Logs ingestion",
+        "unit": "GB",
+        "usdPerUnit": 0.5,
+        "monthlyQuantity": 1,
+        "region": "us-east-1",
+        "dateVerified": "2026-12-07",
+        "reference": {
+          "kind": "price-list-api",
+          "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonCloudWatch/20261125150240/us-east-1/index.csv",
+          "publicationDate": "2026-11-25"
+        },
+        "freeTier": {
+          "url": "https://aws.amazon.com/free/faqs/",
+          "date": "2026-12-07"
+        }
+      },
+      {
+        "kind": "estimate",
+        "line": "CloudWatch Logs storage",
+        "unit": "GB-month",
+        "usdPerUnit": 0.03,
+        "monthlyQuantity": 1,
+        "region": "us-east-1",
+        "dateVerified": "2026-12-07",
+        "reference": {
+          "kind": "price-list-api",
+          "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonCloudWatch/20261125150240/us-east-1/index.csv",
+          "publicationDate": "2026-11-25"
+        },
+        "freeTier": {
+          "url": "https://aws.amazon.com/free/faqs/",
+          "date": "2026-12-07"
+        }
+      },
+      {
+        "kind": "estimate",
+        "line": "CloudWatch alarms of the API autoscaling",
+        "unit": "alarm-month",
+        "usdPerUnit": 0.1,
+        "monthlyQuantity": 2,
+        "region": "us-east-1",
+        "dateVerified": "2026-12-07",
+        "reference": {
+          "kind": "price-list-api",
+          "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonCloudWatch/20261125150240/us-east-1/index.csv",
+          "publicationDate": "2026-11-25"
         },
         "freeTier": {
           "url": "https://aws.amazon.com/free/faqs/",
