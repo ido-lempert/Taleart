@@ -7,6 +7,7 @@ import {
 import express from 'express';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { keepIdleConnectionsOpen } from './server-timeouts';
 
 const serverDistFolder = dirname(fileURLToPath(import.meta.url));
 const browserDistFolder = resolve(serverDistFolder, '../browser');
@@ -57,9 +58,11 @@ app.use('/**', (req, res, next) => {
  */
 if (isMainModule(import.meta.url) || process.env['pm_id']) {
   const port = process.env['PORT'] || 4000;
-  app.listen(port, () => {
+  const server = app.listen(port, () => {
     console.log(`Node Express server listening on http://localhost:${port}`);
   });
+  // Idle connections outlive the proxy's own idle timeout. SIGTERM has no handler here: the process just ends.
+  keepIdleConnectionsOpen(server);
 }
 
 /**

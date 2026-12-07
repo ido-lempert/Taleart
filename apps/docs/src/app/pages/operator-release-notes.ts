@@ -32,6 +32,10 @@ import { ENV_CONTRACT_VERSION } from './env-table.generated';
           <tr><th scope="row">Partitioned events table</th><td>No. It is off by default; read it before you turn on <code>EVENT_PARTITIONING</code>.</td></tr>
           <tr><th scope="row">Media in S3</th><td>No. The default is the disk.</td></tr>
           <tr><th scope="row">Process roles, schema version and sweepers</th><td>No. With nothing set the behaviour is the old one, plus a log line of what the sweepers would remove.</td></tr>
+          <tr><th scope="row">Database CA certificate with <code>sslmode</code></th><td>Only if you set <code>DATABASE_SSL_CA</code>. Read it if your URL uses <code>sslrootcert</code> or <code>uselibpqcompat</code>.</td></tr>
+          <tr><th scope="row">Idle connections kept longer</th><td>Only if a proxy in front keeps idle connections for 130 seconds or more.</td></tr>
+          <tr><th scope="row">Database CA certificate with <code>sslmode</code></th><td>Only if you set <code>DATABASE_SSL_CA</code>. Read it if your URL uses <code>sslrootcert</code> or <code>uselibpqcompat</code>.</td></tr>
+          <tr><th scope="row">Idle connections kept longer</th><td>Only if a proxy in front keeps idle connections for 130 seconds or more.</td></tr>
         </tbody>
       </table>
     </div>
@@ -118,6 +122,31 @@ import { ENV_CONTRACT_VERSION } from './env-table.generated';
       <li>The analytics retention job still runs at start, then daily; it now takes a database lock first, so with several instances one runs it.</li>
       <li>The orphan-file sweepers run now: <code>TALEART_SWEEP</code> defaults to <code>dry-run</code>, which only logs how many files would be removed. Set <code>on</code> to remove them, <code>off</code> to stop them. <code>TALEART_SWEEP_INTERVAL_HOURS</code> sets the interval (24).</li>
       <li><code>TALE_MEDIA_MIGRATION</code> is now applied at start in every role, before any migration.</li>
+    </ul>
+
+    <h2 id="database-ca">Database CA certificate with sslmode</h2>
+    <p>
+      Fixed: <code>DATABASE_SSL_CA</code> was ignored when <code>DATABASE_URL</code> had <code>sslmode</code>, <code>ssl=true</code> or
+      <code>sslrootcert</code>, so a private root such as the RDS one failed with <em>unable to verify the first certificate</em>. The root is now used
+      with and without <code>sslmode</code>, and the server's certificate and host name are both checked against it.
+    </p>
+    <ul>
+      <li>Without <code>DATABASE_SSL_CA</code> nothing changes.</li>
+      <li><code>sslmode=no-verify</code> still checks nothing. <code>sslmode=disable</code> stays unencrypted; the API now logs that the root is not used.</li>
+      <li>With <code>DATABASE_SSL_CA</code> set, <code>uselibpqcompat=true&amp;sslmode=require</code> connected without checking anything; it now checks. An <code>sslrootcert</code> in the URL is replaced by <code>DATABASE_SSL_CA</code>.</li>
+      <li>The tale media rollback script reads <code>DATABASE_SSL_CA</code> too.</li>
+    </ul>
+
+    <h2 id="keep-alive">Idle connections kept longer</h2>
+    <p>
+      Fixed: occasional <code>502</code> answers behind a load balancer or reverse proxy. The API and the dashboard server closed an idle connection
+      after 5 seconds while the proxy still meant to reuse it. Both now keep it for 130 seconds and give request headers 135 seconds. There is no
+      setting for this.
+    </p>
+    <ul>
+      <li>That is above Caddy's 120 seconds in the Compose install, the AWS Application Load Balancer's default of 60 seconds and the 125 seconds of the AWS scale blueprint.</li>
+      <li>If your own proxy keeps idle connections to TaleArt for 130 seconds or more, lower that below 130.</li>
+      <li>A stop (<code>SIGTERM</code>) closes idle connections at once, as before.</li>
     </ul>
 
   `,

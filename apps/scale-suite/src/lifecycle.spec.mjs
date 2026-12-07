@@ -1,4 +1,4 @@
-import { request } from 'node:http';
+import { Agent, request } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { createGroup, createZone } from './content.mjs';
@@ -80,6 +80,32 @@ suite(scale.skip ?? 'lifecycle and jobs', () => {
     expect(end.ms, `the process must exit within the 20 s shutdown deadline, took ${end.ms} ms`).toBeLessThan(20_000);
     expect(target.text(), 'the shutdown is logged').toContain('Stopping on SIGTERM');
     expect(target.text(), 'the deadline was not what ended it').not.toContain('Shutdown deadline');
+  });
+
+  it('keeps an idle connection for a proxy to reuse, and SIGTERM with it open still exits 0 at once', async () => {
+    const target = await startInstance('keep-alive', options({ TALEART_JOBS: 'off' }));
+    started.push(target);
+    const agent = new Agent({ keepAlive: true, maxSockets: 1 });
+    const health = () =>
+      new Promise((resolve, reject) => {
+        const req = request(`${target.base}/api/v1/health`, { agent }, (res) => {
+          res.resume();
+          res.on('end', () => resolve({ status: res.statusCode, keepAlive: res.headers['keep-alive'], reused: req.reusedSocket }));
+        });
+        req.on('error', reject);
+        req.end();
+      });
+    try {
+      expect((await health()).keepAlive, "above the load balancer's idle timeout").toBe('timeout=130');
+      // Node's default would have closed the connection by now (5 s and its 1 s margin).
+      await sleep(7000);
+      expect(await health()).toMatchObject({ status: 200, reused: true });
+      const end = await target.stop('SIGTERM');
+      expect(end.code, `SIGTERM with an idle connection must exit 0:\n${target.tail(15)}`).toBe(0);
+      expect(end.ms, 'the idle connection is closed, not waited for').toBeLessThan(5000);
+    } finally {
+      agent.destroy();
+    }
   });
 
   it('with EVENT_SINK=buffered a beacon through one instance is flushed on SIGTERM and visible through another (check 9)', async () => {

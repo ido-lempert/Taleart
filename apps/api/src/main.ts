@@ -26,6 +26,7 @@ import { MCP_ENV, mcpEnabledFromEnv } from './http/mcp.router';
 import { type EnvContract, validateEnv } from './env-contract';
 import { logLine } from './http/request-context';
 import { METRICS_ENV, metricsFromEnv } from './http/metrics';
+import { keepIdleConnectionsOpen } from './server-timeouts';
 import { createShutdown, SHUTDOWN_DEADLINE_MS } from './shutdown';
 
 /** How long a request may take to arrive whole (server.requestTimeout); above every upload deadline. */
@@ -226,6 +227,8 @@ async function start(): Promise<void> {
   // A request must arrive whole within 300 s (Node's default, set here so it is not changed by
   // accident): the user list upload's own deadline (USER_LIST_UPLOAD_DEADLINE_MS, 280 s) stays under it.
   server.requestTimeout = REQUEST_TIMEOUT_MS;
+  // Idle connections outlive the proxy's own idle timeout; shutdown still closes them at once (shutdown.ts).
+  keepIdleConnectionsOpen(server);
 
   // The start-up migration brings tales' media into their documents for at most 10 s (Tale Studio
   // R16); the rest is finished here, beside requests, by one process at a time, retried with backoff

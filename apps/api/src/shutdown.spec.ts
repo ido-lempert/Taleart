@@ -1,7 +1,8 @@
 import type { AddressInfo } from 'node:net';
-import { createServer, get as httpGet } from 'node:http';
+import { Agent, createServer, get as httpGet } from 'node:http';
 import express from 'express';
 import { mcpRouter, MCP_PATH, type OpenApiLike } from './http/mcp.router';
+import { HEADERS_TIMEOUT_MS, KEEP_ALIVE_TIMEOUT_MS, keepIdleConnectionsOpen } from './server-timeouts';
 import { createShutdown } from './shutdown';
 import type { Credential } from './http/credentials';
 
@@ -116,4 +117,81 @@ describe('shutdown with an open MCP stream', () => {
     request.destroy();
     server.closeAllConnections();
   });
+});
+
+describe('keep-alive behind a proxy', () => {
+  /** A server set up as main.ts sets it, and a client that keeps its connection, as a proxy does. */
+  async function keptAlive() {
+    const web = express();
+    let release: () => void = () => undefined;
+    web.get('/', (_req, res) => void res.send('ok'));
+    web.get('/slow', (_req, res) => void (release = () => res.send('late')));
+    const server = createServer(web);
+    keepIdleConnectionsOpen(server);
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+    const port = (server.address() as AddressInfo).port;
+    const agent = new Agent({ keepAlive: true });
+    const get = (path: string) =>
+      new Promise<string>((resolve, reject) => {
+        httpGet({ host: '127.0.0.1', port, path, agent }, (res) => {
+          let body = '';
+          res.on('data', (chunk) => (body += chunk));
+          res.on('end', () => resolve(body));
+        }).on('error', reject);
+      });
+    const open = () => new Promise<number>((resolve) => server.getConnections((_err, count) => resolve(count)));
+    const stop = () => {
+      const exits: number[] = [];
+      const exited = new Promise<number[]>((resolve) => {
+        void createShutdown({
+          server,
+          closeStreams: () => undefined,
+          flush: async () => undefined,
+          release: async () => undefined,
+          log: () => undefined,
+          exit: (code) => {
+            exits.push(code);
+            resolve(exits);
+          },
+          deadlineMs: 20_000,
+        })('SIGTERM');
+      });
+      return exited;
+    };
+    return { server, agent, get, open, stop, release: () => release() };
+  }
+
+  it('keeps an idle connection longer than a load balancer does, and headers longer still', () => {
+    const server = createServer();
+    keepIdleConnectionsOpen(server);
+    expect(server.keepAliveTimeout).toBe(KEEP_ALIVE_TIMEOUT_MS);
+    expect(server.headersTimeout).toBe(HEADERS_TIMEOUT_MS);
+    expect(KEEP_ALIVE_TIMEOUT_MS).toBeGreaterThan(125_000);
+    expect(HEADERS_TIMEOUT_MS).toBeGreaterThan(KEEP_ALIVE_TIMEOUT_MS);
+    expect(HEADERS_TIMEOUT_MS).toBeLessThan(server.requestTimeout);
+  });
+
+  it('exits 0 at once with an idle keep-alive connection open', async () => {
+    const { agent, get, open, stop } = await keptAlive();
+    await expect(get('/')).resolves.toBe('ok');
+    expect(await open()).toBe(1);
+    const started = Date.now();
+    await expect(stop()).resolves.toEqual([0]);
+    expect(Date.now() - started).toBeLessThan(2000);
+    agent.destroy();
+  }, 15_000);
+
+  it('finishes a request in progress, then closes its connection rather than waiting out the keep-alive', async () => {
+    const { server, agent, get, stop, release } = await keptAlive();
+    const arrived = new Promise<void>((resolve) => server.once('request', () => resolve()));
+    const answer = get('/slow');
+    await arrived;
+    const exited = stop();
+    const started = Date.now();
+    release();
+    await expect(answer).resolves.toBe('late');
+    await expect(exited).resolves.toEqual([0]);
+    expect(Date.now() - started).toBeLessThan(2000);
+    agent.destroy();
+  }, 15_000);
 });
