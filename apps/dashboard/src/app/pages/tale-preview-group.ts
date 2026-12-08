@@ -5,6 +5,7 @@ import type {
   DeliveryTaleGroup,
   DeliveryZone,
   ProjectFont,
+  Visibility,
   Zone,
   ZoneTaleGroup,
 } from '@taleart/contract/core';
@@ -42,6 +43,15 @@ export interface GroupPreviewSource {
 }
 
 /**
+ * Whether the preview draws a group or a tale: what a visitor is delivered, or would be once the zone is installed. A
+ * zone with no key marks all of its content `zone-not-installed`, and the preview is how it is checked before that.
+ */
+function previewed(visibility: Visibility): boolean {
+  const { visible, reasons } = visibility;
+  return visible || (reasons.length > 0 && reasons.every((reason) => reason.code === 'zone-not-installed'));
+}
+
+/**
  * The zone the Web SDK renders for the group preview (epic Tale Studio R10, story 7.10): the zone as the Delivery API
  * would send it, with its display and the tale groups it lists, each tale's document as delivered. Visitors see the
  * groups and tales that are visible on the site, so the other groups and tales are left out when they are not, and the
@@ -76,14 +86,14 @@ export function groupPreviewZone(source: GroupPreviewSource): DeliveryZone | nul
   const taleGroups: DeliveryTaleGroup[] = [];
   for (const group of source.groups) {
     const editing = group.id === source.groupId;
-    if (!editing && !group.visibility.visible) continue;
+    if (!editing && !previewed(group.visibility)) continue;
     const tales: DeliveryTale[] = [];
     for (const tale of group.tales) {
       if (source.draft && tale.id === source.taleId) {
         tales.push(deliveredTale(tale, source.draft));
         continue;
       }
-      if (!tale.visibility.visible) continue;
+      if (!previewed(tale.visibility)) continue;
       const doc = source.published.get(tale.id);
       if (doc) tales.push(deliveredTale(tale, doc));
     }
@@ -122,8 +132,8 @@ export function groupPreviewZone(source: GroupPreviewSource): DeliveryZone | nul
  */
 export function previewPublishedTaleIds(groups: readonly ZoneTaleGroup[], groupId: string, taleId: string): string[] {
   return groups
-    .filter((group) => group.id === groupId || group.visibility.visible)
+    .filter((group) => group.id === groupId || previewed(group.visibility))
     .flatMap((group) => group.tales)
-    .filter((tale) => tale.id !== taleId && tale.visibility.visible)
+    .filter((tale) => tale.id !== taleId && previewed(tale.visibility))
     .map((tale) => tale.id);
 }

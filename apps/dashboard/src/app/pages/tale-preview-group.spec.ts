@@ -102,6 +102,19 @@ describe('groupPreviewZone', () => {
     expect(delivered.frame).toEqual({ id: 'f1', type: 'bar', settings: { layout: 'chip' } });
   });
 
+  it('draws a zone not installed yet as it will show once installed, but not what is hidden for another reason', () => {
+    const uninstalled = { code: 'zone-not-installed', subject: 'zone' };
+    const off = { code: 'group-off', subject: 'group' };
+    const hidden = <T,>(item: T, ...reasons: unknown[]) => ({ ...item, visibility: { visible: false, reasons } }) as T;
+    const groups = [
+      hidden(group('g1', 'Summer', [hidden(tale('t2', 'Sea'), uninstalled)]), uninstalled),
+      hidden(group('g2', 'Winter', [tale('t5', 'Snow')]), off, uninstalled),
+    ];
+    const delivered = groupPreviewZone(source({ groups, groupId: '', taleId: '', draft: undefined }))!;
+    expect(delivered.taleGroups.map((g) => [g.id, g.tales.map((t) => t.id)])).toEqual([['g1', ['t2']]]);
+    expect(previewPublishedTaleIds(groups, '', '')).toEqual(['t2']);
+  });
+
   it('draws the tale being edited from its draft, and the other tales from their published documents', () => {
     const [summer] = groupPreviewZone(source())!.taleGroups;
     expect(summer.tales.map((t) => t.id)).toEqual(['t1', 't2']);

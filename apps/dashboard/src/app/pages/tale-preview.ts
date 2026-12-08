@@ -28,6 +28,10 @@ import { projectFontFileUrl } from '../project-fonts.service';
 import { projectMediaSrc } from '../project-media.service';
 import { absolute } from './tale-preview-group';
 
+// What the dialog around the preview takes of the window's width: its padding and the card's, on both sides.
+const PREVIEW_GUTTER = 64;
+const viewportWidth = (): number => globalThis.innerWidth || Number.MAX_SAFE_INTEGER;
+
 /**
  * The Tale Studio preview (epic Tale Studio R10, AD-16, story 7.10): the Web SDK's own rendering, mounted on the unsaved
  * document, at a phone size, with the viewer's chrome. With a zone (`zone`: the group's zone as {@link groupPreviewZone}
@@ -37,6 +41,7 @@ import { absolute } from './tale-preview-group';
  */
 @Component({
   selector: 'app-tale-preview',
+  host: { '(window:resize)': 'viewportWidth.set(viewport())' },
   changeDetection: ChangeDetectionStrategy.OnPush,
   styles: `
     :host {
@@ -119,6 +124,7 @@ import { absolute } from './tale-preview-group';
       aria-describedby="preview-hint"
       [style.width.px]="screen().width"
       [style.height.px]="screen().height"
+      [style.zoom]="zoom()"
     >
       <div #host class="preview__host" id="preview-host"></div>
       @if (ended()) {
@@ -150,6 +156,10 @@ export class TalePreviewPane {
   protected readonly sizes = PREVIEW_SIZES;
   protected readonly size = signal<PreviewSizeId>(DEFAULT_PREVIEW_SIZE);
   protected readonly screen = computed(() => PREVIEW_SIZES.find((s) => s.id === this.size()) ?? PREVIEW_SIZES[1]);
+  protected readonly viewport = viewportWidth;
+  protected readonly viewportWidth = signal(viewportWidth());
+  /** Scales the phone screen down where the window is narrower than it, so it is never cut off. */
+  protected readonly zoom = computed(() => Math.min(1, (this.viewportWidth() - PREVIEW_GUTTER) / this.screen().width));
   protected readonly safeArea = signal(false);
   protected readonly sound = signal(false);
   protected readonly ended = signal(false);

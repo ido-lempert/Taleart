@@ -2,6 +2,7 @@ import {
   afterNextRender,
   ChangeDetectionStrategy,
   Component,
+  computed,
   DestroyRef,
   ElementRef,
   inject,
@@ -78,6 +79,11 @@ import { TalePreviewPane } from './tale-preview';
         <app-icon name="close" /> Close preview
       </button>
       @if (delivered(); as zone) {
+        @if (empty()) {
+          <p class="muted" id="zone-preview-empty" role="status">
+            Nothing to show yet. Turn on a tale group that has a published tale.
+          </p>
+        }
         <app-tale-preview
           id="zone-preview-pane"
           [document]="blank"
@@ -119,6 +125,8 @@ export class ZonePreview implements OnInit {
   /** The zone as the Web SDK renders it; null until read. */
   protected readonly delivered = signal<DeliveryZone | null>(null);
   protected readonly failed = signal(false);
+  /** No group has a tale to draw, so the screen would be blank: the preview says why. */
+  protected readonly empty = computed(() => !this.delivered()?.taleGroups.some((group) => group.tales.length > 0));
 
   /** What the page had focused before it opened, restored on close, and what the shell made inert. */
   private opener: HTMLElement | null = null;
