@@ -74,7 +74,8 @@ export function buildAiFiles({ routesSource, readPage, readBuiltPage = () => nul
       ? toMarkdown(article, ctx)
       : toMarkdown(templatesOf(readPage(page.file)).join('\n'), ctx);
     if (dynamic.length > 0) {
-      dynamicPages.push(page.path || '(home)');
+      // Only the template fallback counts toward the threshold; a prerendered page has its bound text resolved.
+      if (!article) dynamicPages.push(page.path || '(home)');
       warnings.push(`${page.path || '(home)'}: ${dynamic.join(', ')} left out of the Markdown twin`);
     }
     // The twin leads with the page's own H1 (every page template has one), then its source address.

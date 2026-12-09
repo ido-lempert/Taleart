@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { buildAiFiles, readGroups, readOrigin, twinFile } from '../../scripts/build-ai-files.mjs';
+import { buildAiFiles, MAX_PAGES_WITH_DYNAMIC_TEXT, readGroups, readOrigin, twinFile } from '../../scripts/build-ai-files.mjs';
 import { readPages, sectionsOf, templatesOf } from '../../scripts/build-search-index.mjs';
 import { toMarkdown, prerenderedArticle } from '../../scripts/docs-markdown.mjs';
 import { readSiteFacts } from '../../scripts/site-facts.mjs';
@@ -149,7 +149,7 @@ describe('AI files', () => {
   });
 
   it('loses bound text from fewer pages than the build allows', () => {
-    expect(result.pagesWithDynamicText.length).toBeLessThanOrEqual(30);
+    expect(result.pagesWithDynamicText.length).toBeLessThanOrEqual(MAX_PAGES_WITH_DYNAMIC_TEXT);
   });
 
   const built = join(root, 'dist/apps/docs-pages/browser');
@@ -159,6 +159,20 @@ describe('AI files', () => {
     const llms = readFileSync(join(built, 'llms.txt'), 'utf8');
     for (const m of llms.matchAll(/\]\(([^)]+)\)/g)) {
       expect(existsSync(join(built, m[1].slice(SITE_ORIGIN.length + 1))), m[1]).toBe(true);
+    }
+  });
+  it.skipIf(!existsSync(join(built, 'llms.txt')))('has a resolved, non-trivial Markdown twin for every page, led by its prerendered h1', () => {
+    for (const page of DOCS_PAGES) {
+      const label = page.path || '(home)';
+      const twin = readFileSync(join(built, twinFile(page.path)), 'utf8');
+      const html = readFileSync(join(built, page.path, 'index.html'), 'utf8');
+      const h1 = /<h1[^>]*>([\s\S]*?)<\/h1>/.exec(html)?.[1].replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
+      expect(h1, `${label} h1`).toBeTruthy();
+      expect(twin.length, `${label} length`).toBeGreaterThan(200);
+      expect(twin, `${label} {{`).not.toContain('{{');
+      expect(twin, `${label} @for`).not.toContain('@for');
+      expect(twin, `${label} @if`).not.toContain('@if');
+      expect(twin, `${label} h1 text`).toContain(h1);
     }
   });
 });
