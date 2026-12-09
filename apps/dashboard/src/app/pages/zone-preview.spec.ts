@@ -241,6 +241,20 @@ describe('Zones page: Preview of a zone', () => {
     expect(shadow.querySelector('.name')?.textContent).toBe('Summer');
   });
 
+  it('says why instead of showing a blank screen when no group has anything to show', async () => {
+    const ended = { visible: false, reasons: [{ code: 'ended-at', subject: 'group', at: '2026-10-31T06:20:00.000Z' }] };
+    TestBed.inject(DashboardStore).taleGroups.set({
+      z1: [{ ...zoneGroup('g1', 'Summer', [tale('t1', 'Beach')]), visibility: ended } as ZoneTaleGroup],
+    });
+    fixture.detectChanges();
+    button('zone-z1').click();
+    fixture.detectChanges();
+    answerPreviewReads(http);
+    await settle(fixture);
+    expect(root.querySelector('#zone-preview-empty li')?.textContent).toContain('Summer: ended');
+    expect(root.querySelector('#zone-preview-pane')).toBeNull();
+  });
+
   it('does not preview a zone with no display', async () => {
     expect(button('zone-z2').getAttribute('aria-disabled')).toBe('true');
     button('zone-z2').click();
