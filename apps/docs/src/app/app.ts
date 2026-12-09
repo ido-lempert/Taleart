@@ -18,6 +18,7 @@ import { ArticleEnhancements } from './article-enhancements';
 import { DOCS_GROUPS, DOCS_PAGES } from './app.routes';
 import { DocsSearch } from './search-dialog';
 import { OnThisPage } from './on-this-page';
+import { PageHead } from './page-head';
 import { PageOutline } from './page-outline';
 import { ThemeService } from './theme';
 
@@ -46,6 +47,8 @@ export class App {
   private readonly outline = inject(PageOutline);
   /** After each navigation: the code blocks' copy buttons and the figures' zoom (the browser only). */
   private readonly enhancements = inject(ArticleEnhancements);
+  /** Sets the description, canonical, social and structured data of the head after each navigation. */
+  private readonly head = inject(PageHead);
   protected readonly repo = REPO;
   private readonly router = inject(Router);
   private readonly location = inject(Location);

@@ -143,9 +143,21 @@
       "options": {
         "commands": [
           "nx run docs:build:github-pages",
-          "node apps/docs/scripts/finish-pages.mjs dist/apps/docs-pages/browser"
+          "node apps/docs/scripts/finish-pages.mjs dist/apps/docs-pages/browser",
+          "node apps/docs/scripts/build-ai-files.mjs dist/apps/docs-pages/browser"
         ],
         "parallel": false
+      }
+    },
+    "build-ai-files": {
+      "// note": "Writes robots.txt, sitemap.xml, llms.txt, llms-full.txt and a Markdown twin of every page into the production build (dist/apps/docs/browser). build-pages does the same for the GitHub Pages build. Reads DOCS_PAGES, the page templates, the prerendered pages and libs/web-sdk/package.json; see scripts/build-ai-files.mjs.",
+      "executor": "nx:run-commands",
+      "dependsOn": [
+        "build"
+      ],
+      "cache": false,
+      "options": {
+        "command": "node apps/docs/scripts/build-ai-files.mjs dist/apps/docs/browser"
       }
     },
     "serve": {
@@ -171,6 +183,7 @@
         "default",
         "^production",
         "{workspaceRoot}/libs/web-sdk/README.md",
+        "{workspaceRoot}/libs/web-sdk/package.json",
         "{workspaceRoot}/apps/dashboard/src/app/**/*.html",
         "{workspaceRoot}/apps/dashboard/src/app/**/*.ts",
         "{workspaceRoot}/apps/api/src/app.spec.ts",

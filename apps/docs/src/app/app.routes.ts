@@ -25,6 +25,12 @@ import { CliPage } from './pages/cli';
 import { McpPage } from './pages/mcp';
 import { CoverageAndLimitsPage } from './pages/coverage-and-limits';
 
+/** The docs' one canonical origin: no www, no trailing slash. Read by scripts/build-ai-files.mjs too. */
+export const SITE_ORIGIN = 'https://taleart.lempert.site';
+
+/** The browser title of a docs page. */
+export const docsTitle = (title: string): string => `${title} · TaleArt docs`;
+
 /**
  * The navigation's collapsible groups, in order. No group has a single page.
  */
@@ -43,7 +49,15 @@ export const DOCS_GROUPS = [
  * The SDK guides and references, which load on demand: they carry more text than most pages.
  */
 export const DOCS_PAGES: ReadonlyArray<
-  { path: string; label: string; title: string; group: (typeof DOCS_GROUPS)[number]; file: string } & Pick<
+  {
+    path: string;
+    label: string;
+    title: string;
+    group: (typeof DOCS_GROUPS)[number];
+    file: string;
+    /** One sentence: the page's meta description, its llms.txt line and its Open Graph text. */
+    description: string;
+  } & Pick<
     Route,
     'component' | 'loadComponent'
   >
@@ -54,6 +68,7 @@ export const DOCS_PAGES: ReadonlyArray<
     title: 'Getting started',
     group: 'Introduction',
     file: 'getting-started',
+    description: 'TaleArt is open-source software (Apache-2.0) that shows tales, full-screen pages of images, video and text, in spots called zones on a website or in an Android or iOS app. It is for teams that run a site or app and want to publish stories, promotions and polls from a dashboard. It is not a website builder: it adds zones to a site or app you already have, and you run it yourself.',
     component: GettingStartedPage,
   },
   {
@@ -62,6 +77,7 @@ export const DOCS_PAGES: ReadonlyArray<
     title: 'Concepts',
     group: 'Introduction',
     file: 'concepts',
+    description: 'The words the dashboard, the Web SDK and these docs use (project, zone, display, tale group, tale, zone key) and what each one means.',
     component: ConceptsPage,
   },
   {
@@ -70,6 +86,7 @@ export const DOCS_PAGES: ReadonlyArray<
     title: 'Coverage and limits',
     group: 'Introduction',
     file: 'coverage-and-limits',
+    description: 'What the TaleArt docs cover, and which features were not found in the current source.',
     component: CoverageAndLimitsPage,
   },
   {
@@ -78,6 +95,7 @@ export const DOCS_PAGES: ReadonlyArray<
     title: 'Install TaleArt locally',
     group: 'Installation',
     file: 'guides-install',
+    description: 'Install TaleArt from source on your machine: the database, the API and the dashboard, step by step.',
     component: GuidesInstallPage,
   },
   {
@@ -86,6 +104,7 @@ export const DOCS_PAGES: ReadonlyArray<
     title: 'Install with Docker',
     group: 'Installation',
     file: 'docker',
+    description: 'Run TaleArt with one docker compose command: the database, the API, the dashboard and a proxy with automatic https, plus the environment variables.',
     component: DockerPage,
   },
   {
@@ -94,6 +113,7 @@ export const DOCS_PAGES: ReadonlyArray<
     title: 'Demo data',
     group: 'Installation',
     file: 'demo-data',
+    description: 'Fill a new TaleArt install with a made-up furniture store campaign to try zones, tale groups, tales and a team.',
     component: DemoDataPage,
   },
   {
@@ -102,6 +122,7 @@ export const DOCS_PAGES: ReadonlyArray<
     title: 'Security and hardening',
     group: 'Installation',
     file: 'security',
+    description: 'The checklist for running TaleArt on a real server, to work through before you open the install to visitors or your team.',
     component: SecurityPage,
   },
   {
@@ -110,6 +131,7 @@ export const DOCS_PAGES: ReadonlyArray<
     title: 'Scale guide',
     group: 'Installation',
     file: 'scale-guide',
+    description: 'How to run TaleArt beyond one Docker install: more than one API instance, media in object storage and a CDN in front.',
     loadComponent: () => import('./pages/scale-guide').then((m) => m.ScaleGuidePage),
   },
   {
@@ -118,6 +140,7 @@ export const DOCS_PAGES: ReadonlyArray<
     title: 'Profile comparison',
     group: 'Installation',
     file: 'profile-comparison',
+    description: 'The ways to run TaleArt side by side: the two AWS deployment profiles and your own host, with what each switch does.',
     loadComponent: () => import('./pages/profile-comparison').then((m) => m.ProfileComparisonPage),
   },
   {
@@ -126,6 +149,7 @@ export const DOCS_PAGES: ReadonlyArray<
     title: 'Install a zone',
     group: 'Installation',
     file: 'install',
+    description: 'Show a TaleArt zone on a web page with the Web SDK script and the zone key from the zone Install tab.',
     component: InstallPage,
   },
   {
@@ -134,6 +158,7 @@ export const DOCS_PAGES: ReadonlyArray<
     title: 'Connect a website',
     group: 'Installation',
     file: 'guides-connect-website',
+    description: 'Connect a website to TaleArt: issue a zone key on the zone Install tab and place the zone on a page.',
     component: GuidesConnectWebsitePage,
   },
   {
@@ -142,6 +167,7 @@ export const DOCS_PAGES: ReadonlyArray<
     title: 'Create a campaign',
     group: 'Campaigns',
     file: 'guides-create-campaign',
+    description: 'Create a first campaign: a zone on your site that shows tale groups, each made of tales.',
     component: GuidesCreateCampaignPage,
   },
   {
@@ -150,6 +176,7 @@ export const DOCS_PAGES: ReadonlyArray<
     title: 'Zones and displays',
     group: 'Campaigns',
     file: 'zones-and-displays',
+    description: 'A zone is one spot on your site that holds one display, a stories bar or a promo banner; how to create and configure zones.',
     component: ZonesAndDisplaysPage,
   },
   {
@@ -158,6 +185,7 @@ export const DOCS_PAGES: ReadonlyArray<
     title: 'Tale groups and tales',
     group: 'Campaigns',
     file: 'tale-groups-and-tales',
+    description: 'A tale group is one circle in a bar or one card in a banner, and a tale is one full-screen page inside it; how to create, order and schedule them.',
     component: TaleGroupsAndTalesPage,
   },
   {
@@ -166,6 +194,7 @@ export const DOCS_PAGES: ReadonlyArray<
     title: 'Tale Studio',
     group: 'Campaigns',
     file: 'tale-studio',
+    description: 'Tale Studio is the TaleArt editor for one tale and the elements on it.',
     component: TaleStudioPage,
   },
   {
@@ -174,6 +203,7 @@ export const DOCS_PAGES: ReadonlyArray<
     title: 'Interactive components',
     group: 'Campaigns',
     file: 'interactive-components',
+    description: 'The six elements of a tale: poll, quiz, rating, reaction, countdown and promo code, and how their answers are counted.',
     component: InteractiveComponentsPage,
   },
   {
@@ -182,6 +212,7 @@ export const DOCS_PAGES: ReadonlyArray<
     title: 'Theme and fonts',
     group: 'Campaigns',
     file: 'theme-and-fonts',
+    description: 'Set how stories bars and promo banners look with a project theme and fonts.',
     component: ThemeAndFontsPage,
   },
   {
@@ -190,6 +221,7 @@ export const DOCS_PAGES: ReadonlyArray<
     title: 'Visibility and troubleshooting',
     group: 'Campaigns',
     file: 'visibility',
+    description: 'Why a zone, tale group or tale is or is not visible on your site, and how to troubleshoot it.',
     component: VisibilityPage,
   },
   {
@@ -198,6 +230,7 @@ export const DOCS_PAGES: ReadonlyArray<
     title: 'Targeting',
     group: 'Campaigns',
     file: 'targeting',
+    description: 'Show a tale group to some viewers only, by targeting tags, user lists or viewer properties.',
     component: TargetingPage,
   },
   {
@@ -206,6 +239,7 @@ export const DOCS_PAGES: ReadonlyArray<
     title: 'Read your analytics',
     group: 'Campaigns',
     file: 'analytics-guide',
+    description: 'Read a zone Analytics tab step by step: the period, the metric tiles, the chart, the tables and the opt-out.',
     loadComponent: () => import('./pages/analytics-guide').then((m) => m.AnalyticsGuidePage),
   },
   {
@@ -214,6 +248,7 @@ export const DOCS_PAGES: ReadonlyArray<
     title: 'Projects, team and sign-in',
     group: 'Workspace',
     file: 'projects-and-team',
+    description: 'How a TaleArt project holds zones, tale groups, themes, fonts and user lists, and how to invite your team and set up sign-in.',
     component: ProjectsAndTeamPage,
   },
   {
@@ -222,6 +257,7 @@ export const DOCS_PAGES: ReadonlyArray<
     title: 'Roles and permissions',
     group: 'Workspace',
     file: 'roles-and-permissions',
+    description: 'The four project roles (Viewer, Editor, Publisher, Admin), what each can see and change, and the change history.',
     component: RolesAndPermissionsPage,
   },
   {
@@ -230,6 +266,7 @@ export const DOCS_PAGES: ReadonlyArray<
     title: 'Sign-in methods',
     group: 'Workspace',
     file: 'sign-in-methods-guide',
+    description: 'Turn on sign-in for TaleArt with a passkey, a username and password, or an identity provider such as Google, Apple or OpenID Connect.',
     loadComponent: () => import('./pages/sign-in-methods-guide').then((m) => m.SignInMethodsGuidePage),
   },
   {
@@ -238,6 +275,7 @@ export const DOCS_PAGES: ReadonlyArray<
     title: 'Web guide',
     group: 'SDK guides',
     file: 'web-guide',
+    description: 'Put a TaleArt zone on a web page with the Web SDK: the zone key, the script, the element, options, hooks and a test.',
     loadComponent: () => import('./pages/web-guide').then((m) => m.WebGuidePage),
   },
   {
@@ -246,6 +284,7 @@ export const DOCS_PAGES: ReadonlyArray<
     title: 'Use without a backend',
     group: 'SDK guides',
     file: 'no-backend',
+    description: 'Show tales with the Web SDK on a page with no TaleArt server by passing the zone JSON yourself.',
     loadComponent: () => import('./pages/no-backend').then((m) => m.NoBackendPage),
   },
   {
@@ -254,6 +293,7 @@ export const DOCS_PAGES: ReadonlyArray<
     title: 'Android guide',
     group: 'SDK guides',
     file: 'android-guide',
+    description: 'Show a TaleArt zone in an Android app with the Android SDK, as a view for XML layouts or a Jetpack Compose composable.',
     loadComponent: () => import('./pages/android-guide').then((m) => m.AndroidGuidePage),
   },
   {
@@ -262,6 +302,7 @@ export const DOCS_PAGES: ReadonlyArray<
     title: 'Web SDK: CSP and analytics',
     group: 'SDK guides',
     file: 'web-sdk-security',
+    description: 'The Content Security Policy directives the TaleArt Web SDK needs, and how to turn off its analytics.',
     loadComponent: () => import('./pages/web-sdk-security').then((m) => m.WebSdkSecurityPage),
   },
   {
@@ -270,6 +311,7 @@ export const DOCS_PAGES: ReadonlyArray<
     title: 'iOS guide',
     group: 'SDK guides',
     file: 'ios-guide',
+    description: 'Show a TaleArt zone in an iOS app with the iOS SDK, as a UIKit view controller or a SwiftUI view.',
     loadComponent: () => import('./pages/ios-guide').then((m) => m.IosGuidePage),
   },
   {
@@ -278,6 +320,7 @@ export const DOCS_PAGES: ReadonlyArray<
     title: 'Web SDK reference',
     group: 'Reference',
     file: 'web-sdk-reference',
+    description: 'Reference for the TaleArt Web SDK (@lempert/taleart): the element, page options, functions, texts, hooks and DOM events.',
     loadComponent: () => import('./pages/web-sdk-reference').then((m) => m.WebSdkReferencePage),
   },
   {
@@ -286,6 +329,7 @@ export const DOCS_PAGES: ReadonlyArray<
     title: 'Performance',
     group: 'Reference',
     file: 'web-performance',
+    description: 'The TaleArt Web SDK size budget, what it loads and when, and how to check the numbers yourself.',
     loadComponent: () => import('./pages/web-performance').then((m) => m.WebPerformancePage),
   },
   {
@@ -294,6 +338,7 @@ export const DOCS_PAGES: ReadonlyArray<
     title: 'Android SDK reference',
     group: 'Reference',
     file: 'android-sdk-reference',
+    description: 'Reference for the TaleArt Android SDK: its classes, members, hooks and texts.',
     loadComponent: () => import('./pages/android-sdk-reference').then((m) => m.AndroidSdkReferencePage),
   },
   {
@@ -302,6 +347,7 @@ export const DOCS_PAGES: ReadonlyArray<
     title: 'iOS SDK reference',
     group: 'Reference',
     file: 'ios-sdk-reference',
+    description: 'Reference for the TaleArt iOS SDK: its classes, members, hooks and texts.',
     loadComponent: () => import('./pages/ios-sdk-reference').then((m) => m.IosSdkReferencePage),
   },
   {
@@ -310,6 +356,7 @@ export const DOCS_PAGES: ReadonlyArray<
     title: 'Analytics reference',
     group: 'Reference',
     file: 'analytics-reference',
+    description: 'What the zone Analytics tab counts, how the Web SDK sends events, what is stored and never sent, and the API endpoints behind the numbers.',
     loadComponent: () => import('./pages/analytics-reference').then((m) => m.AnalyticsReferencePage),
   },
   {
@@ -318,6 +365,7 @@ export const DOCS_PAGES: ReadonlyArray<
     title: 'Sign-in methods reference',
     group: 'Reference',
     file: 'sign-in-methods-reference',
+    description: 'Reference for TaleArt sign-in methods: configuration, environment variables, endpoints, error codes and security properties.',
     loadComponent: () => import('./pages/sign-in-methods-reference').then((m) => m.SignInMethodsReferencePage),
   },
   {
@@ -326,6 +374,7 @@ export const DOCS_PAGES: ReadonlyArray<
     title: 'API reference',
     group: 'Reference',
     file: 'api-reference',
+    description: 'Every TaleArt Management and Delivery API operation with its parameters, schemas and examples.',
     component: ApiReferencePage,
   },
   {
@@ -334,6 +383,7 @@ export const DOCS_PAGES: ReadonlyArray<
     title: 'API tokens',
     group: 'Reference',
     file: 'api-tokens',
+    description: 'How a personal API token lets a script or the TaleArt command-line tool call the Management API as you.',
     component: ApiTokensPage,
   },
   {
@@ -342,6 +392,7 @@ export const DOCS_PAGES: ReadonlyArray<
     title: 'Command-line tool',
     group: 'Reference',
     file: 'cli',
+    description: 'The taleart command-line tool drives the Management API from a terminal or a script with an API token.',
     component: CliPage,
   },
   {
@@ -350,6 +401,7 @@ export const DOCS_PAGES: ReadonlyArray<
     title: 'MCP server',
     group: 'Reference',
     file: 'mcp',
+    description: 'The TaleArt Model Context Protocol (MCP) server lets an MCP client work with your projects with an API token.',
     component: McpPage,
   },
   {
@@ -358,6 +410,7 @@ export const DOCS_PAGES: ReadonlyArray<
     title: 'Operator release notes',
     group: 'Reference',
     file: 'operator-release-notes',
+    description: 'What changed for the person who runs TaleArt: environment contract versions and operator-facing changes.',
     loadComponent: () => import('./pages/operator-release-notes').then((m) => m.OperatorReleaseNotesPage),
   },
   {
@@ -366,6 +419,7 @@ export const DOCS_PAGES: ReadonlyArray<
     title: 'Stages and zone keys',
     group: 'Reference',
     file: 'moving',
+    description: 'What the zone rework did to stages, frames and presets, and how to move a page that still uses the old markup to zone keys.',
     component: MovingPage,
   },
   {
@@ -374,6 +428,7 @@ export const DOCS_PAGES: ReadonlyArray<
     title: 'Terms of service',
     group: 'Legal',
     file: 'legal-terms',
+    description: 'The terms for using the TaleArt documentation site, the software, the SDKs and a TaleArt workspace.',
     loadComponent: () => import('./pages/legal-terms').then((m) => m.LegalTermsPage),
   },
   {
@@ -382,6 +437,7 @@ export const DOCS_PAGES: ReadonlyArray<
     title: 'Privacy policy',
     group: 'Legal',
     file: 'legal-privacy',
+    description: 'What TaleArt collects, why, for how long, who is responsible, and how to ask for your data to be corrected or deleted.',
     loadComponent: () => import('./pages/legal-privacy').then((m) => m.LegalPrivacyPage),
   },
   {
@@ -390,6 +446,7 @@ export const DOCS_PAGES: ReadonlyArray<
     title: 'Accessibility statement',
     group: 'Legal',
     file: 'legal-accessibility',
+    description: 'The TaleArt accessibility statement: the WCAG 2.2 level AA target, what the checks show, known gaps and how to report a problem.',
     loadComponent: () => import('./pages/legal-accessibility').then((m) => m.LegalAccessibilityPage),
   },
 ];
@@ -411,7 +468,7 @@ export const NOT_FOUND_PATH = 'not-found';
 export const appRoutes: Route[] = [
   ...DOCS_PAGES.map(({ path, title, component, loadComponent }) => ({
     path,
-    title: `${title} · TaleArt docs`,
+    title: docsTitle(title),
     ...(component ? { component } : { loadComponent }),
   })),
   ...RETIRED_PAGES.map(({ from, to }) => ({ path: from, redirectTo: to, pathMatch: 'full' as const })),

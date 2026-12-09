@@ -24,7 +24,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const APP = resolve(here, '../src/app');
 const MAX_BYTES = 320 * 1024;
 
-const BLOCK_TAGS = new Set([
+export const BLOCK_TAGS = new Set([
   'p',
   'li',
   'div',
@@ -64,9 +64,9 @@ export function readPages(routesSource) {
   const block = routesSource.slice(start, end);
   const entries = [
     ...block.matchAll(
-      /path:\s*'([^']*)',\s*label:\s*'[^']*',\s*title:\s*'([^']*)',\s*group:\s*'([^']*)',\s*file:\s*'([^']*)'/g,
+      /path:\s*'([^']*)',\s*label:\s*'[^']*',\s*title:\s*'([^']*)',\s*group:\s*'([^']*)',\s*file:\s*'([^']*)',(?:\s*description:\s*'([^']*)',)?/g,
     ),
-  ].map((m) => ({ path: m[1], title: m[2], group: m[3], file: m[4] }));
+  ].map((m) => ({ path: m[1], title: m[2], group: m[3], file: m[4], ...(m[5] === undefined ? {} : { description: m[5] }) }));
   const declared = (block.match(/\n\s+path:\s*'/g) ?? []).length;
   if (entries.length === 0 || entries.length !== declared) {
     throw new Error(
@@ -83,14 +83,14 @@ export function templatesOf(source) {
 
 const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', hellip: '…', mdash: '—', ndash: '–' };
 
-function decode(text) {
+export function decode(text) {
   return text
     .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
     .replace(/&#(\d+);/g, (_, dec) => String.fromCodePoint(Number(dec)))
     .replace(/&([a-z]+);/gi, (all, name) => ENTITIES[name.toLowerCase()] ?? all);
 }
 
-const clean = (text) => text.replace(/\s+/g, ' ').trim();
+export const clean = (text) => text.replace(/\s+/g, ' ').trim();
 
 /** Splits one page's template markup into sections (the intro first), each with its heading and body text. */
 export function sectionsOf(markup) {

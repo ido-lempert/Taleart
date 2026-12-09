@@ -2,6 +2,7 @@
 // or bench result is invalid, so the docs build never publishes a figure without provenance.
 // Run through `nx run docs:generate-docs-data`.
 import { writeFileSync } from 'node:fs';
+import { readSiteFacts, renderSiteFactsTs, SITE_FACTS_FILE } from './site-facts.mjs';
 import { buildDocsData, ENV_TABLE_FILE, FACTS_FILE } from './docs-data.mjs';
 
 const { envTableTs, factsTs, errors } = buildDocsData();
@@ -12,4 +13,5 @@ if (errors.length > 0) {
 }
 writeFileSync(ENV_TABLE_FILE, envTableTs);
 writeFileSync(FACTS_FILE, factsTs);
-console.log('Docs data written: env-table.generated.ts, profile-facts.generated.ts');
+writeFileSync(SITE_FACTS_FILE, renderSiteFactsTs(readSiteFacts()));
+console.log('Docs data written: env-table.generated.ts, profile-facts.generated.ts, site-facts.generated.ts');

@@ -29,6 +29,9 @@ interface PromoItem {
       </div>
     </section>
 
+    <h2 id="what-is-taleart">What is TaleArt?</h2>
+    <p class="definition">TaleArt is open-source software (Apache-2.0) that shows tales, full-screen pages of images, video and text, in spots called zones on a website or in an Android or iOS app. It is for teams that run a site or app and want to publish stories, promotions and polls from a dashboard. It is not a website builder: it adds zones to a site or app you already have, and you run it yourself.</p>
+
     <h2 id="try-it">Try the Web SDK on this page</h2>
     <p>
       The bar and the banner below are the real Web SDK, rendered from zone data written into this page: no zone key, no

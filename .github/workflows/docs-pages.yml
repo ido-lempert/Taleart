@@ -32,6 +32,9 @@ jobs:
       NX_NO_CLOUD: 'true'
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Full history: the sitemap's lastmod is each page's last commit date (a shallow clone gives every page one date).
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 24.22.3
