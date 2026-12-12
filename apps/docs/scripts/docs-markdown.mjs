@@ -22,7 +22,7 @@ const CONTROL = /@(?:if|else if|else|for|switch|case|default|empty|defer|placeho
  */
 export function stripAngular(markup) {
   const dynamic = new Set();
-  let text = markup
+  const text = markup
     .replace(/<!--[\s\S]*?-->/g, ' ')
     .replace(/\$\{[^}]*\}/g, ' ')
     .replace(/\{\{\s*(?:'([^']*)'|"([^"]*)")\s*\}\}/g, (_, a, b) =>
@@ -80,7 +80,7 @@ export function parse(markup) {
       continue;
     }
     const attrs = {};
-    for (const a of m[3].matchAll(/([\w.:\[\]()@#*-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'))?/g)) attrs[a[1]] = decode(a[2] ?? a[3] ?? '');
+    for (const a of m[3].matchAll(/([\w.:[\]()@#*-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'))?/g)) attrs[a[1]] = decode(a[2] ?? a[3] ?? '');
     const node = { tag, attrs, children: [] };
     top.children.push(node);
     if (SKIP.has(tag)) {
