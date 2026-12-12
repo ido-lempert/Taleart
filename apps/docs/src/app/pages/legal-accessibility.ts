@@ -123,8 +123,7 @@ import { RouterLink } from '@angular/router';
         <strong>Automated checks run in Chromium only.</strong> Firefox, Safari and mobile browsers are not scanned.
       </li>
       <li>
-        <strong>Native sizes and contrast are not measured on devices.</strong> The Android and iOS SDKs have been
-        run on the Android emulator and the iOS simulator, not on a range of physical devices. The frosted backdrop blur behind the viewer
+        <strong>Native contrast is not measured on media.</strong> The frosted backdrop blur behind the viewer
         controls is not drawn natively, so a plain translucent disc is used there, and its contrast was not measured
         on real media.
       </li>

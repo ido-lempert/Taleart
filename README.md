@@ -40,7 +40,7 @@ Without `S3_TEST_ENDPOINT` the S3 specs skip locally; CI has a guard step that f
 
 ## Status
 
-Web SDK is the main path. The Android and iOS SDKs have been tested on the Android emulator and the iOS simulator, but not yet on physical devices.
+Web SDK is the main path.
 
 ## Legal
 
