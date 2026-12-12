@@ -3,6 +3,8 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  DestroyRef,
+  DOCUMENT,
   ElementRef,
   HostListener,
   inject,
@@ -13,6 +15,7 @@ import {
 import { Location } from '@angular/common';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { registerWebMcpTools } from '@taleart/web-mcp';
 import { filter, map } from 'rxjs';
 import { ArticleEnhancements } from './article-enhancements';
 import { DOCS_GROUPS, DOCS_PAGES } from './app.routes';
@@ -21,6 +24,7 @@ import { OnThisPage } from './on-this-page';
 import { PageHead } from './page-head';
 import { PageOutline } from './page-outline';
 import { ThemeService } from './theme';
+import { docsWebMcpTools } from './web-mcp';
 
 /** The repository, for the header's GitHub link and the "Edit this page" links. */
 const REPO = 'https://github.com/ido-lempert/Taleart';
@@ -93,6 +97,16 @@ export class App {
 
   constructor() {
     this.openGroups.set(new Set([this.activeGroup()]));
+    // WebMCP tools for an in-browser agent: only in the browser (never in the prerender), after hydration.
+    const doc = inject(DOCUMENT);
+    const destroyRef = inject(DestroyRef);
+    afterNextRender(
+      () => {
+        const unregister = registerWebMcpTools(docsWebMcpTools(doc.baseURI));
+        destroyRef.onDestroy(unregister);
+      },
+      { injector: this.injector },
+    );
     const host = inject(ElementRef<HTMLElement>).nativeElement as HTMLElement;
     const ends = this.router.events.pipe(
       filter((event): event is NavigationEnd => event instanceof NavigationEnd),

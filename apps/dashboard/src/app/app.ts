@@ -6,12 +6,14 @@ import {
   DOCUMENT,
   effect,
   inject,
+  PLATFORM_ID,
   signal,
   untracked,
 } from '@angular/core';
-import { NgTemplateOutlet } from '@angular/common';
+import { isPlatformBrowser, NgTemplateOutlet } from '@angular/common';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRouteSnapshot, NavigationEnd, NavigationStart, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { registerWebMcpTools } from '@taleart/web-mcp';
 import { filter, map } from 'rxjs';
 import { ApiReconnect } from './api-reconnect';
 import { AuthStore } from './auth';
@@ -20,6 +22,8 @@ import { DashboardStore, type DrawerRequest } from './dashboard.store';
 import { NewTaleGroupFlow } from './new-tale-group';
 import { Icon, Mark } from './icon';
 import type { BareData, ShellData } from './app.routes';
+import { dashboardWebMcpTools } from './web-mcp';
+import { WebMcpConfirm } from './web-mcp-confirm';
 import { noteNavigation, pageAfterSwipe, settleNavigation, swipeStep, type SwipeStep } from './page-motion';
 
 export { API_BASE, API_ORIGIN } from './dashboard.store';
@@ -52,6 +56,8 @@ export class App {
   private readonly router = inject(Router);
   private readonly document = inject(DOCUMENT);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly webMcpConfirm = inject(WebMcpConfirm);
+  private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
   /** Retries while the API-down banner shows, and says when the API answers again. */
   protected readonly reconnect = inject(ApiReconnect);
 
@@ -158,6 +164,31 @@ export class App {
           projectId: pending.projectId || undefined,
         });
       });
+
+    // WebMCP tools for an in-browser agent (browser only, nothing without browser support): the set follows sign-in,
+    // so the data tools show up after sign-in and go away at sign-out, without a reload.
+    if (this.isBrowser) {
+      const signedIn = computed(() => this.auth.user() !== null);
+      let unregister: (() => void) | null = null;
+      effect(() => {
+        const isSignedIn = signedIn();
+        untracked(() => {
+          unregister?.();
+          unregister = registerWebMcpTools(
+            dashboardWebMcpTools(
+              {
+                store: this.store,
+                auth: this.auth,
+                router: this.router,
+                confirm: (request) => this.webMcpConfirm.ask(request),
+              },
+              isSignedIn,
+            ),
+          );
+        });
+      });
+      this.destroyRef.onDestroy(() => unregister?.());
+    }
 
     // Data loads once someone is signed in; signing out clears it (AuthStore resets the store).
     effect(() => {

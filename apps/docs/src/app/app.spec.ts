@@ -86,12 +86,14 @@ describe('docs app', () => {
     const harness = await RouterTestingHarness.create('/mcp');
     const page = harness.routeNativeElement as HTMLElement;
     expect(page.querySelector('h1')?.textContent).toBe('MCP server');
-    expect([...page.querySelectorAll('h2')].map((h) => h.textContent)).toEqual(['Connect', 'Tools', 'What it can do', 'Kill switch', 'Reference']);
+    expect([...page.querySelectorAll('h2')].map((h) => h.textContent)).toEqual(['Connect', 'Tools', 'What it can do', 'Tools for in-browser agents (WebMCP)', 'Kill switch', 'Reference']);
     const text = page.textContent ?? '';
     expect(text).toContain('/api/v1/mcp/sse');
     expect(text).toContain('list_operations');
     expect(text).toContain('call_operation');
     expect(text).toContain('TALEART_MCP=off');
+    expect(text).toContain('navigator.modelContext');
+    expect(text).toContain('create_zone');
   });
 
   it('loads the SDK guides and references only on demand', () => {

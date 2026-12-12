@@ -18,3 +18,13 @@
 - source_plan: `_bmad-output/initiative-taleart/plan-docs-geo-aeo.md`
   summary: Make the AI-files specs check the shipped twins (prerendered path, headings, content) and tighten the dynamic-text threshold.
   evidence: Specs exercise only the template fallback; the built-output block checks file existence only.
+
+- source_plan: `_bmad-output/initiative-taleart/plan-webmcp-docs-dashboard.md`
+  summary: Test the dashboard `navigate` allow-list against `appRoutes` so a new or renamed route cannot silently become un-navigable.
+  evidence: The list in `apps/dashboard/src/app/web-mcp.ts` is hand-copied from `app.routes.ts`; nothing ties them.
+- source_plan: `_bmad-output/initiative-taleart/plan-webmcp-docs-dashboard.md`
+  summary: Add specs for WebMCP registration in both `app.ts` files (tools appear after sign-in without reload; nothing registers without `modelContext`).
+  evidence: Only the tool factories and the lib are tested; the wiring in app.ts is covered indirectly.
+- source_plan: `_bmad-output/initiative-taleart/plan-webmcp-docs-dashboard.md`
+  summary: List `libs/web-mcp` in the docs build inputs/implicit dependencies like `libs/web-sdk`.
+  evidence: Explicit-input docs targets may not invalidate on changes to the new lib.

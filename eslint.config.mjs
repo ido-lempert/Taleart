@@ -36,12 +36,12 @@ export default [
             {
               // The Web SDK only for the Tale Studio preview, through its preview entry point (AD-16).
               sourceTag: 'scope:dashboard',
-              onlyDependOnLibsWithTags: ['type:contract', 'type:sdk'],
+              onlyDependOnLibsWithTags: ['type:contract', 'type:sdk', 'type:web-mcp'],
             },
             {
               // The docs app shows the contract's install snippet (epic UX rework R17).
               sourceTag: 'scope:docs',
-              onlyDependOnLibsWithTags: ['type:contract'],
+              onlyDependOnLibsWithTags: ['type:contract', 'type:web-mcp'],
             },
             {
               // The taleart CLI (epic developer experience 10.3) calls the Management API over HTTP.
@@ -56,6 +56,11 @@ export default [
             {
               sourceTag: 'type:sdk',
               onlyDependOnLibsWithTags: ['type:contract'],
+            },
+            {
+              // The WebMCP helper touches only the browser's own API.
+              sourceTag: 'type:web-mcp',
+              onlyDependOnLibsWithTags: [],
             },
             {
               sourceTag: 'type:contract',

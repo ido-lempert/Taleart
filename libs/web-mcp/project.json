@@ -1,0 +1,8 @@
+{
+  "name": "web-mcp",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "libs/web-mcp/src",
+  "projectType": "library",
+  "tags": ["type:web-mcp"],
+  "// targets": "No build of its own: the docs and the dashboard compile it with themselves."
+}

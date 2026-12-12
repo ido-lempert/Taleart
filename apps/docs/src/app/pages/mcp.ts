@@ -92,6 +92,46 @@ import { RouterLink } from '@angular/router';
       <li>Calls are made by the API itself with the same token, so they are limited and recorded like any other request.</li>
     </ul>
 
+    <h2 id="webmcp">Tools for in-browser agents (WebMCP)</h2>
+    <p>
+      The docs and the dashboard also offer tools through WebMCP, the browser's <code>navigator.modelContext</code>, to an
+      AI agent that runs in the browser. It works only in a browser that supports WebMCP (a preview feature, off by
+      default in current Chrome); elsewhere nothing changes. These tools need no token: the dashboard's run as the person
+      who is signed in and never show more than the dashboard shows them. Before any change, the dashboard asks the person
+      to confirm in the page, and nothing changes unless they allow it.
+    </p>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Table"><table>
+      <thead>
+        <tr>
+          <th>App</th>
+          <th>Tool</th>
+          <th>What it does</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Docs</td>
+          <td><code>search_docs</code>, <code>list_pages</code>, <code>get_page</code></td>
+          <td>Search the docs (up to 10 sections), list the pages, and read a page as Markdown. Read only.</td>
+        </tr>
+        <tr>
+          <td>Dashboard</td>
+          <td><code>get_session</code>, <code>navigate</code></td>
+          <td>Who is signed in and the selected project, and open an allowed dashboard page. Available when signed out too.</td>
+        </tr>
+        <tr>
+          <td>Dashboard</td>
+          <td><code>list_projects</code>, <code>list_zones</code>, <code>get_zone</code>, <code>list_tale_groups</code></td>
+          <td>Read the projects, zones and tale groups the signed-in person can see. Present only while signed in.</td>
+        </tr>
+        <tr>
+          <td>Dashboard</td>
+          <td><code>create_zone</code>, <code>update_zone</code></td>
+          <td>Create a zone, or rename it or change its slug, after the person allows it in a dialog and only with a role that may manage zones.</td>
+        </tr>
+      </tbody>
+    </table></div>
+
     <h2 id="kill-switch">Kill switch</h2>
     <p>
       The server is on by default. To turn it off for the whole install, set <code>TALEART_MCP=off</code> in the API's

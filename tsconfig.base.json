@@ -15,6 +15,7 @@
     "skipDefaultLibCheck": true,
     "strict": false,
     "paths": {
+      "@taleart/web-mcp": ["./libs/web-mcp/src/index.ts"],
       "@taleart/web-sdk": ["./libs/web-sdk/src/index.ts"],
       "@taleart/web-sdk/preview": ["./libs/web-sdk/src/preview.ts"],
       "@taleart/contract": ["./libs/contract/src/index.ts"],
