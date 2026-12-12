@@ -121,7 +121,9 @@ describe('page head', () => {
       descriptions.add(description);
       expect(head).toContain(`<link rel="canonical" href="${pageUrl(page.path)}">`);
       expect(head).toContain(`<meta property="og:url" content="${pageUrl(page.path)}">`);
-      expect(head).toContain('<meta name="twitter:card"');
+      expect(head).toContain('<meta name="twitter:card" content="summary_large_image">');
+      expect(head).toContain('<meta property="og:image" content="https://taleart.lempert.site/images/og-image.png">');
+      expect(head).toContain('<meta name="twitter:image" content="https://taleart.lempert.site/images/og-image.png">');
       const blocks = [...head.matchAll(/<script type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g)];
       expect(blocks.length).toBeGreaterThanOrEqual(2);
       for (const block of blocks) expect(JSON.parse(block[1])['@context']).toBe('https://schema.org');

@@ -21,6 +21,9 @@ export interface PageHeadData {
 }
 
 const SITE_NAME = 'TaleArt docs';
+/** The share image every link preview shows (1200x630, public/images/og-image.png). */
+const SOCIAL_IMAGE = `${SITE_ORIGIN}/images/og-image.png`;
+const SOCIAL_IMAGE_ALT = 'TaleArt developer docs';
 const NOT_FOUND_TITLE = 'Page not found · TaleArt docs';
 const NOT_FOUND_DESCRIPTION = 'This TaleArt docs address does not exist. Use the navigation or search to find the page you need.';
 /** SPDX license ids the docs state as an address; any other id is given as its text. */
@@ -134,11 +137,17 @@ export class PageHead {
       ['og:title', head.title],
       ['og:description', head.description],
       ['og:locale', 'en'],
+      ['og:image', SOCIAL_IMAGE],
+      ['og:image:width', '1200'],
+      ['og:image:height', '630'],
+      ['og:image:alt', SOCIAL_IMAGE_ALT],
     ];
     for (const [property, content] of social) meta.updateTag({ property, content });
-    meta.updateTag({ name: 'twitter:card', content: 'summary' });
+    meta.updateTag({ name: 'twitter:card', content: 'summary_large_image' });
     meta.updateTag({ name: 'twitter:title', content: head.title });
     meta.updateTag({ name: 'twitter:description', content: head.description });
+    meta.updateTag({ name: 'twitter:image', content: SOCIAL_IMAGE });
+    meta.updateTag({ name: 'twitter:image:alt', content: SOCIAL_IMAGE_ALT });
     if (head.canonical) meta.updateTag({ property: 'og:url', content: head.canonical });
     else meta.removeTag('property="og:url"');
     this.setLink('canonical', head.canonical);
