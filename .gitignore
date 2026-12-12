@@ -77,3 +77,7 @@ _bmad/render/
 
 # Local media storage (MEDIA_DIR default)
 .data/
+
+# Local tooling and scratch output (not part of the repo for now)
+pnpm-lock.yaml
+/Claude outputs/
