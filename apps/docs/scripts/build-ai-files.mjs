@@ -100,6 +100,38 @@ export function buildAiFiles({ routesSource, readPage, readBuiltPage = () => nul
     ].join('\n'),
   );
 
+  // Agentic Resource Discovery (agenticresourcediscovery.org, v0.91): what an agent can find on this domain.
+  const host = new URL(origin).host;
+  files.set(
+    '.well-known/ard.json',
+    `${JSON.stringify(
+      {
+        entries: [
+          {
+            '@context': 'https://agenticresourcediscovery.org/context/v1',
+            identifier: `urn:air:${host}:api:taleart`,
+            displayName: 'TaleArt Management and Delivery API',
+            type: 'application/openapi+json',
+            url: `${origin}/openapi.json`,
+            description: 'OpenAPI description of the TaleArt API. The API is self-hosted: the server URL is the /api/v1 path on your own install.',
+            representativeQueries: ['How do I create a zone through the TaleArt API?', 'Which TaleArt API operations list the tales of a zone?'],
+          },
+          {
+            '@context': 'https://agenticresourcediscovery.org/context/v1',
+            identifier: `urn:air:${host}:docs:taleart`,
+            displayName: 'TaleArt docs (Markdown index)',
+            type: 'text/markdown',
+            url: `${origin}/llms.txt`,
+            description: 'Index of the TaleArt docs with one Markdown twin per page, and when to use TaleArt.',
+            representativeQueries: ['What does TaleArt do and who is it for?', 'How do I install a TaleArt zone on a web page?'],
+          },
+        ],
+      },
+      null,
+      2,
+    )}\n`,
+  );
+
   // RFC 9727 API catalog: points agents at the OpenAPI description and the human docs of the TaleArt API.
   files.set(
     '.well-known/api-catalog',
