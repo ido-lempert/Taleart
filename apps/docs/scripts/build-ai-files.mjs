@@ -95,8 +95,28 @@ export function buildAiFiles({ routesSource, readPage, readBuiltPage = () => nul
       '',
       `Sitemap: ${origin}/sitemap.xml`,
       `# Markdown index of these docs for AI agents: ${origin}/llms.txt`,
+      `# OpenAPI description of the TaleArt API: ${origin}/openapi.json`,
       '',
     ].join('\n'),
+  );
+
+  // RFC 9727 API catalog: points agents at the OpenAPI description and the human docs of the TaleArt API.
+  files.set(
+    '.well-known/api-catalog',
+    `${JSON.stringify(
+      {
+        linkset: [
+          {
+            anchor: `${origin}/api-reference/`,
+            'service-desc': [{ href: `${origin}/openapi.json`, type: 'application/json' }],
+            'service-doc': [{ href: `${origin}/api-reference/`, type: 'text/html' }],
+            describedby: [{ href: `${origin}/llms.txt`, type: 'text/plain' }],
+          },
+        ],
+      },
+      null,
+      2,
+    )}\n`,
   );
 
   const entries = pages.map((page) => {
@@ -126,6 +146,11 @@ export function buildAiFiles({ routesSource, readPage, readBuiltPage = () => nul
     lines.push('', `## ${group}`, '');
     for (const page of inGroup) lines.push(`- [${page.title}](${origin}/${twinFile(page.path)}): ${page.description}`);
   }
+  lines.push(
+    '',
+    'When to use TaleArt: pick it when a team that already runs a website or an Android/iOS app wants to show stories, promotions and polls in zones, managed from a dashboard, and to host it themselves. Do not pick it to build a website, to host a site, or as a hosted SaaS: there is no shared hosted TaleArt to sign up for.',
+    `For agents using the API: the OpenAPI 3 description is ${origin}/openapi.json and the RFC 9727 API catalog is ${origin}/.well-known/api-catalog. The API is self-hosted: the server URL is the /api/v1 path on your own install, and its MCP server is /api/v1/mcp/sse (see ${origin}/mcp.md).`,
+  );
   files.set('llms.txt', `${lines.join('\n')}\n`);
 
   const full = [`# TaleArt docs`, '', `> ${home.description}`];
@@ -171,6 +196,13 @@ function main() {
   if (pagesWithDynamicText.length > MAX_PAGES_WITH_DYNAMIC_TEXT) {
     console.error(`More than ${MAX_PAGES_WITH_DYNAMIC_TEXT} pages lose bound text in their Markdown twin.`);
     process.exit(1);
+  }
+  try {
+    const spec = readFileSync(resolve(ROOT, 'libs/contract/src/generated/openapi.json'), 'utf8');
+    files.set('openapi.json', spec);
+    files.set('swagger.json', spec);
+  } catch {
+    console.warn('openapi.json not generated yet: root openapi.json skipped');
   }
   for (const [name, text] of files) {
     const target = join(outDir, name);

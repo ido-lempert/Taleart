@@ -70,6 +70,19 @@ function jsonLdFor(page: DocsPage): Record<string, unknown>[] {
       { '@context': 'https://schema.org', ...site },
       {
         '@context': 'https://schema.org',
+        '@type': 'Organization',
+        name: 'TaleArt',
+        url: `${SITE_ORIGIN}/`,
+        logo: `${SITE_ORIGIN}/favicon.svg`,
+        sameAs: [SITE_FACTS.repositoryUrl, SITE_FACTS.npmUrl],
+        contactPoint: {
+          '@type': 'ContactPoint',
+          contactType: 'technical support',
+          url: `${SITE_FACTS.repositoryUrl}/issues`,
+        },
+      },
+      {
+        '@context': 'https://schema.org',
         '@type': 'SoftwareApplication',
         name: 'TaleArt',
         description: page.description,
